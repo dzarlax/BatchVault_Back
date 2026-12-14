@@ -33,6 +33,11 @@ func CookingTransaction(db *gorm.DB, workspaceID uint, fn func(*gorm.DB, *models
 
 // RecipeCookingMutation serializes ingredient graph writers with cooking snapshots.
 func RecipeCookingMutation(db *gorm.DB, workspaceID, recipeID uint, fn func(*gorm.DB) error) error {
+	// A waiting writer must see the prior commit when checking the active pair.
+	var opts []*sql.TxOptions
+	if db.Dialector.Name() == "postgres" {
+		opts = append(opts, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		var recipe models.Recipe
 		q := tx.Where("workspace_id = ? AND id = ?", workspaceID, recipeID)
@@ -43,7 +48,7 @@ func RecipeCookingMutation(db *gorm.DB, workspaceID, recipeID uint, fn func(*gor
 			return err
 		}
 		return fn(tx)
-	})
+	}, opts...)
 }
 
 // CookingCostingTransaction retains a consistent pricing graph for full order edits.

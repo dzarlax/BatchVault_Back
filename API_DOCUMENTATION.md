@@ -300,7 +300,15 @@ Authenticate user.
 ### 🔗 Recipe Ingredients
 
 #### POST `/api/recipes/{id}/ingredients`
-Добавление ингредиента к рецепту.
+Add one ingredient to a recipe in the active workspace. Send a positive decimal
+string with digits on both sides of any decimal separator. A comma or point is
+accepted. The stored value uses a point and preserves fractional digits.
+Invalid input returns 400 before any ingredient link is created. Membership and
+the recipe line commit together. Strict mode requires an active membership.
+
+A recipe allows one active line per ingredient, regardless of unit. A repeated
+addition returns 409 with code `duplicate_recipe_ingredient`. Refresh the
+recipe to inspect the existing line before taking further action.
 
 **Path Parameters:**
 - `id` - ID рецепта
@@ -309,7 +317,7 @@ Authenticate user.
 ```json
 {
   "ingredient_id": 1,
-  "quantity": 1000,
+  "quantity": "1.5",
   "unit": "g"
 }
 ```
@@ -320,7 +328,7 @@ Authenticate user.
   "id": 1,
   "recipe_id": 1,
   "ingredient_id": 1,
-  "quantity": 1000,
+  "quantity": "1.5",
   "unit": "g",
   "created_at": "2024-01-01T00:00:00Z"
 }
@@ -329,7 +337,9 @@ Authenticate user.
 ---
 
 #### DELETE `/api/recipes/{id}/ingredients/{ingredient_id}`
-Удаление ингредиента из рецепта.
+Soft-delete the active ingredient line. Re-adding it is allowed. If multiple
+legacy lines match, the API returns 409 with code `duplicate_recipe_ingredient`
+and leaves all rows intact.
 
 **Path Parameters:**
 - `id` - ID рецепта
@@ -338,7 +348,7 @@ Authenticate user.
 **Response (200):**
 ```json
 {
-  "message": "Ingredient removed from recipe successfully"
+  "message": "Ingredient deleted from recipe successfully"
 }
 ```
 
@@ -632,7 +642,11 @@ Price `quantity` must be greater than zero and may be decimal.
 ### 📋 Orders
 
 #### GET `/api/orders`
-Получение списка заказов. Заказы отсортированы по дате создания (новые сверху).
+List orders by descending order date, then creation time. Both list and detail
+include `client_archived`. A true value confirms that the original customer
+belongs to this workspace and has been archived. The reference remains in
+`client_id`. No archived contact details are loaded. Treat an empty nested
+client without an archive marker as unresolved until an active match is found.
 
 **Response (200):**
 ```json
@@ -640,6 +654,7 @@ Price `quantity` must be greater than zero and may be decimal.
   {
     "id": 1,
     "client_id": 1,
+    "client_archived": false,
     "status": "new",
     "comment": "Особые пожелания клиента по доставке",
     "user_id": 1,
@@ -690,7 +705,10 @@ Price `quantity` must be greater than zero and may be decimal.
 ---
 
 #### POST `/api/orders`
-Создание нового заказа.
+Select an active customer in this workspace. Every item on POST and full PUT
+must include a finite, non-negative JSON number in `price`. Explicit zero is a
+free sale. Missing, null, quoted, negative and out-of-range prices return 400
+and reject the entire order. Manual cost may be zero independently of sale price.
 
 **Request Body:**
 ```json
@@ -784,14 +802,17 @@ Price `quantity` must be greater than zero and may be decimal.
 ---
 
 #### PUT `/api/orders/{id}`
-Обновление заказа.
+Full edits can retain the same archived client. The server verifies the stored
+reference against the locked order and its workspace. A new selection must be
+active in that workspace. Missing or invalid references return 400. The
+status-only endpoint does not require customer or item fields.
 
 **Path Parameters:**
 - `id` - ID заказа
 
 **Request Body:** Аналогично POST `/api/orders` (включая поле `comment`)
 
-**Response (200):** Обновленный объект заказа
+**Response (200)** — `{"message":"Order updated successfully"}`. Fetch the order again to read its saved rows. If that read fails, retry only the GET.
 
 ---
 
@@ -872,7 +893,11 @@ Price `quantity` must be greater than zero and may be decimal.
 ### 📊 Dashboard
 
 #### GET `/api/dashboard`
-Получение данных для дашборда.
+Returns statistics for the active workspace. Successful responses always include
+`recent_orders` and `order_type_distribution` as arrays, including `[]` when
+there are no orders. Recipe and product counts are independent of order history.
+`pending_orders` includes `new`, `in_progress` and `ready` orders. The five most
+recent orders can have any status.
 
 **Response (200):**
 ```json
@@ -880,7 +905,7 @@ Price `quantity` must be greater than zero and may be decimal.
   "total_recipes": 15,
   "total_products": 8,
   "total_orders": 42,
-  "pending_orders": 5,
+  "pending_orders": 6,
   "recent_orders": [
     {
       "id": 1,
@@ -994,7 +1019,7 @@ The API validates all input data:
 
 **Orders:**
 - `quantity` must be greater than 0
-- `price` cannot be negative
+- `price` is required and may be zero
 - `cost_price` cannot be negative
 - At least one item is required
 
@@ -1136,7 +1161,10 @@ The API validates all input data:
 ---
 
 #### GET `/api/dashboard/profit`
-Получение данных о прибыли.
+Returns totals for finished orders with active order items in the active workspace.
+A successful response with no matching items has zero totals and a zero count.
+Profit per order is undefined when the count is zero. Treat an unsuccessful
+request as unavailable and retry the read independently.
 
 **Response (200):**
 ```json

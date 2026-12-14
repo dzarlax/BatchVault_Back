@@ -296,6 +296,77 @@ func TestCrossWorkspaceReferencesAreRejected(t *testing.T) {
 	}
 }
 
+func TestDashboardWithoutOrdersKeepsCatalogAndReturnsArrays(t *testing.T) {
+	f := setupWorkspaceBusinessTest(t)
+	if err := database.DB.Delete(&f.PersonalOrder).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.DB.Create(&models.Recipe{Name: "Another recipe", UserID: f.User.ID, WorkspaceID: &f.PersonalWorkspace.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	response := runWorkspaceRequest(f.User.ID, f.PersonalWorkspace.ID, GetDashboardData, http.MethodGet, "/dashboard", "/dashboard")
+	var fields map[string]json.RawMessage
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &fields) != nil {
+		t.Fatalf("dashboard response %d: %s", response.Code, response.Body)
+	}
+	for key, want := range map[string]string{
+		"total_recipes": "2", "total_products": "1", "total_orders": "0", "pending_orders": "0",
+		"recent_orders": "[]", "order_type_distribution": "[]",
+	} {
+		if got := string(fields[key]); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestDashboardPendingAndProfitLifecycle(t *testing.T) {
+	f := setupWorkspaceBusinessTest(t)
+	if err := database.DB.Model(&models.OrderItem{}).Where("order_id = ?", f.PersonalOrder.ID).
+		Updates(map[string]any{"price": 50, "cost_price": 30}).Error; err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string, handler gin.HandlerFunc, result any) {
+		t.Helper()
+		response := runWorkspaceRequest(f.User.ID, f.PersonalWorkspace.ID, handler, http.MethodGet, path, path)
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), result) != nil {
+			t.Fatalf("%s response %d: %s", path, response.Code, response.Body)
+		}
+	}
+	finished := ProfitData{TotalRevenue: 100, TotalCosts: 60, TotalProfit: 40, OrderCount: 1}
+	for _, step := range []struct {
+		status  string
+		pending int64
+		profit  ProfitData
+	}{
+		{constants.OrderStatusNew, 1, ProfitData{}},
+		{constants.OrderStatusInProgress, 1, ProfitData{}},
+		{constants.OrderStatusReady, 1, ProfitData{}},
+		{constants.OrderStatusFinished, 0, finished},
+		{constants.OrderStatusReady, 1, ProfitData{}},
+		{constants.OrderStatusCanceled, 0, ProfitData{}},
+		{constants.OrderStatusFinished, 0, finished},
+	} {
+		if err := database.DB.Model(&f.PersonalOrder).Update("status", step.status).Error; err != nil {
+			t.Fatal(err)
+		}
+		var dashboard DashboardData
+		var profit ProfitData
+		read("/dashboard", GetDashboardData, &dashboard)
+		read("/dashboard/profit", GetProfitData, &profit)
+		if dashboard.PendingOrders != step.pending || profit != step.profit {
+			t.Errorf("%s: pending=%d profit=%+v, want %d and %+v", step.status, dashboard.PendingOrders, profit, step.pending, step.profit)
+		}
+	}
+	if err := database.DB.Delete(&f.PersonalOrder).Error; err != nil {
+		t.Fatal(err)
+	}
+	var profit ProfitData
+	read("/dashboard/profit", GetProfitData, &profit)
+	if profit != (ProfitData{}) {
+		t.Errorf("deleted order still contributes to profit: %+v", profit)
+	}
+}
+
 func TestDashboardUsesActiveWorkspace(t *testing.T) {
 	fixture := setupWorkspaceBusinessTest(t)
 

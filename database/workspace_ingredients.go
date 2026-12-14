@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"mobile-backend-go/models"
 )
@@ -37,9 +38,9 @@ INSERT INTO workspace_ingredients (created_at, updated_at, workspace_id, ingredi
 SELECT CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, source.workspace_id, source.ingredient_id, TRUE
 FROM (` + workspaceIngredientUsageSourceSQL + `) AS source
 ON CONFLICT (workspace_id, ingredient_id) WHERE deleted_at IS NULL
-DO UPDATE SET active = TRUE, updated_at = CURRENT_TIMESTAMP`
+DO NOTHING`
 
-// BackfillWorkspaceIngredients maps existing workspace usage into workspace ingredient memberships.
+// BackfillWorkspaceIngredients adds missing links. Usage does not override a workspace's decision to deactivate an ingredient.
 func BackfillWorkspaceIngredients(db *gorm.DB) error {
 	if err := db.Exec(backfillWorkspaceIngredientsSQL).Error; err != nil {
 		return err
@@ -52,7 +53,6 @@ FROM (` + workspaceIngredientUsageSourceSQL + `) AS source
 LEFT JOIN workspace_ingredients AS wi
   ON wi.workspace_id = source.workspace_id
   AND wi.ingredient_id = source.ingredient_id
-  AND wi.active = TRUE
   AND wi.deleted_at IS NULL
 WHERE wi.id IS NULL`).Scan(&unmapped).Error; err != nil {
 		return err
@@ -101,15 +101,20 @@ func EnsureWorkspaceIngredient(db *gorm.DB, workspaceID uint, ingredientID uint)
 		IngredientID: ingredientID,
 		Active:       true,
 	}
-	if err := db.Create(&workspaceIngredient).Error; err != nil {
+	// A concurrent link must not abort the caller's PostgreSQL transaction.
+	insert := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&workspaceIngredient)
+	if insert.Error != nil {
+		return nil, insert.Error
+	}
+	if insert.RowsAffected == 0 {
 		var existing models.WorkspaceIngredient
-		if lookupErr := db.
+		if err := db.
 			Where("workspace_id = ? AND ingredient_id = ? AND active = ?", workspaceID, ingredientID, true).
 			Preload("Ingredient").
-			First(&existing).Error; lookupErr == nil {
-			return &existing, nil
+			First(&existing).Error; err != nil {
+			return nil, err
 		}
-		return nil, err
+		return &existing, nil
 	}
 	if err := db.Preload("Ingredient").First(&workspaceIngredient, workspaceIngredient.ID).Error; err != nil {
 		return nil, err

@@ -46,6 +46,7 @@ func setupCookingController(t *testing.T) workspaceBusinessFixture {
 	return f
 }
 func TestCookingHTTPFlowAndBothOrderMutationPaths(t *testing.T) {
+	notifications := recordOrderEvents(t)
 	f := setupCookingController(t)
 	request := func(handler func(*gin.Context), method, pattern, path string, body any) *httptest.ResponseRecorder {
 		return runWorkspaceJSONRequest(f.User.ID, f.PersonalWorkspace.ID, handler, method, pattern, path, body)
@@ -99,6 +100,22 @@ func TestCookingHTTPFlowAndBothOrderMutationPaths(t *testing.T) {
 	}
 	var item models.OrderItem
 	database.DB.Where("order_id = ?", f.PersonalOrder.ID).First(&item)
+	// A rejected finish must not issue stock, advance the ledger or emit a notification.
+	invalid := map[string]any{"client_id": f.SecondClient.ID, "status": "finished", "items": []any{map[string]any{"id": item.ID, "product_id": item.ProductID, "quantity": item.Quantity, "price": item.Price}}}
+	r = request(UpdateOrder, http.MethodPut, "/orders/:id", fmt.Sprintf("/orders/%d", f.PersonalOrder.ID), invalid)
+	if r.Code != 400 || len(*notifications) != 0 {
+		t.Fatalf("rejected finish: %d events=%v", r.Code, *notifications)
+	}
+	if err := database.DB.Model(&models.CookingEvent{}).Count(&after).Error; err != nil || after != eventCount {
+		t.Fatal("rejected finish changed ledger")
+	}
+	var beforeIssue models.CookingStockLot
+	if err := database.DB.Where("workspace_id = ? AND kind = ?", f.PersonalWorkspace.ID, "packaged").First(&beforeIssue).Error; err != nil || beforeIssue.Quantity != "2" {
+		t.Fatal("rejected finish changed stock")
+	}
+	if err := database.DB.Delete(&f.PersonalClient).Error; err != nil {
+		t.Fatal(err)
+	}
 	full := map[string]any{"client_id": f.PersonalClient.ID, "status": "finished", "items": []any{map[string]any{"id": item.ID, "product_id": item.ProductID, "quantity": item.Quantity, "price": item.Price, "cost_price": item.Cost_price}}}
 	r = request(UpdateOrder, http.MethodPut, "/orders/:id", fmt.Sprintf("/orders/%d", f.PersonalOrder.ID), full)
 	if r.Code != 200 {

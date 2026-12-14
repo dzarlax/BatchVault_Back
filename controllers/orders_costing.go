@@ -1,9 +1,11 @@
 package controllers
 
 import (
+	"bytes"
 	"errors"
 	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -15,12 +17,33 @@ import (
 	"mobile-backend-go/services"
 )
 
+type orderSalePrice float64
+
+// Reject underflow before a nonzero JSON number can turn into a free line.
+func (p *orderSalePrice) UnmarshalJSON(raw []byte) error {
+	value, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil || value < 0 || math.IsInf(value, 0) || math.IsNaN(value) {
+		return errors.New("Sale price must be a finite non-negative number")
+	}
+	if value == 0 {
+		mantissa := raw
+		if i := bytes.IndexAny(raw, "eE"); i >= 0 {
+			mantissa = raw[:i]
+		}
+		if bytes.IndexAny(mantissa, "123456789") >= 0 {
+			return errors.New("Sale price is below the supported range")
+		}
+	}
+	*p = orderSalePrice(value)
+	return nil
+}
+
 type orderItemInput struct {
-	ID        uint     `json:"id"`
-	ProductID uint     `json:"product_id"`
-	Quantity  int      `json:"quantity"`
-	Price     float64  `json:"price"`
-	CostPrice *float64 `json:"cost_price"`
+	ID        uint            `json:"id"`
+	ProductID uint            `json:"product_id"`
+	Quantity  int             `json:"quantity"`
+	Price     *orderSalePrice `json:"price" binding:"required" swaggertype:"number"`
+	CostPrice *float64        `json:"cost_price"`
 }
 type costedOrderInput struct {
 	ClientID uint             `json:"client_id" binding:"required"`
@@ -41,7 +64,7 @@ func validOrderInput(input *costedOrderInput, create bool) error {
 		return badCostInput("Invalid order status")
 	}
 	for _, row := range input.Items {
-		if row.ProductID == 0 || row.Quantity <= 0 || row.Price < 0 || math.IsNaN(row.Price) || math.IsInf(row.Price, 0) {
+		if row.ProductID == 0 || row.Quantity <= 0 || row.Price == nil {
 			return badCostInput("Order items require a product, positive quantity and non-negative finite price")
 		}
 		if row.CostPrice != nil && (*row.CostPrice < 0 || math.IsNaN(*row.CostPrice) || math.IsInf(*row.CostPrice, 0)) {
@@ -53,16 +76,23 @@ func validOrderInput(input *costedOrderInput, create bool) error {
 	}
 	return nil
 }
-func validateOrderClient(tx *gorm.DB, clientID, workspaceID uint) error {
-	var count int64
-	if err := tx.Model(&models.Client{}).Where("id = ? AND workspace_id = ?", clientID, workspaceID).Count(&count).Error; err != nil {
-		return err
+
+func validateOrderClient(tx *gorm.DB, clientID, workspaceID, previousClientID uint) error {
+	// The caller reads the original reference from the locked order, never the request.
+	q := tx.Select("id").Where("id = ? AND workspace_id = ?", clientID, workspaceID)
+	if clientID == previousClientID {
+		q = q.Unscoped()
 	}
-	if count != 1 {
+	if tx.Dialector.Name() == "postgres" {
+		q = q.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	err := q.Take(&models.Client{}).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return badCostInput("Invalid client ID or client does not belong to workspace")
 	}
-	return nil
+	return err
 }
+
 func loadOrderProducts(tx *gorm.DB, workspaceID uint, ids []uint, calculate map[uint]bool) (map[uint]models.Product, error) {
 	result := map[uint]models.Product{}
 	if len(ids) == 0 {
@@ -130,7 +160,7 @@ func addCostedOrder(c *gin.Context) {
 		order.Date = time.Now()
 	}
 	err := database.CostingTransaction(database.DB, false, func(tx *gorm.DB) error {
-		if err := validateOrderClient(tx, input.ClientID, workspaceID); err != nil {
+		if err := validateOrderClient(tx, input.ClientID, workspaceID, 0); err != nil {
 			return err
 		}
 		ids, calculate := []uint{}, map[uint]bool{}
@@ -148,7 +178,7 @@ func addCostedOrder(c *gin.Context) {
 			if err != nil {
 				return err
 			}
-			items = append(items, models.OrderItem{ProductID: row.ProductID, Quantity: row.Quantity, Price: row.Price, Cost_price: amount, CostSnapshot: snapshot})
+			items = append(items, models.OrderItem{ProductID: row.ProductID, Quantity: row.Quantity, Price: float64(*row.Price), Cost_price: amount, CostSnapshot: snapshot})
 		}
 		if err := tx.Omit("Items", "Client", "User", "Workspace").Create(&order).Error; err != nil {
 			return err
@@ -202,7 +232,7 @@ func updateCostedOrder(c *gin.Context) {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Items").Where("id = ? AND workspace_id = ?", id, workspaceID).First(&order).Error; err != nil {
 			return err
 		}
-		if err := validateOrderClient(tx, input.ClientID, workspaceID); err != nil {
+		if err := validateOrderClient(tx, input.ClientID, workspaceID, order.ClientID); err != nil {
 			return err
 		}
 		byID, byProduct := map[uint]*models.OrderItem{}, map[uint][]*models.OrderItem{}
@@ -270,10 +300,10 @@ func updateCostedOrder(c *gin.Context) {
 		items := []models.OrderItem{}
 		for _, candidate := range pending {
 			row := candidate.input
-			item := models.OrderItem{OrderID: order.ID, ProductID: row.ProductID, Quantity: row.Quantity, Price: row.Price}
+			item := models.OrderItem{OrderID: order.ID, ProductID: row.ProductID, Quantity: row.Quantity, Price: float64(*row.Price)}
 			if candidate.saved != nil {
 				item = *candidate.saved
-				item.ProductID, item.Quantity, item.Price = row.ProductID, row.Quantity, row.Price
+				item.ProductID, item.Quantity, item.Price = row.ProductID, row.Quantity, float64(*row.Price)
 			}
 			if candidate.needsCurrent {
 				amount, snapshot, err := resolveNewOrderCost(products[row.ProductID], row.CostPrice, candidate.forceManual)

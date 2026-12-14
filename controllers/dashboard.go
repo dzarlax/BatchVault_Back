@@ -53,7 +53,10 @@ func handleError(c *gin.Context, message string, err error) {
 // @Router /api/dashboard [get]
 func GetDashboardData(c *gin.Context) {
 	workspaceID := c.MustGet("workspaceID").(uint)
-	var dashboard DashboardData
+	dashboard := DashboardData{
+		RecentOrders:          []RecentOrder{},
+		OrderTypeDistribution: []OrderTypeDistribution{},
+	}
 
 	// Get total recipes count
 	if err := database.DB.Model(&models.Recipe{}).Where("workspace_id = ?", workspaceID).Count(&dashboard.TotalRecipes).Error; err != nil {
