@@ -200,7 +200,8 @@ func TestCookingConsumedPackageCoverageDoesNotFollowReplacedOrderProduct(t *test
 	if err := service.DB.Where("workspace_id = ? AND id = ?", service.WorkspaceID, allocation.LotID).First(&lot).Error; err != nil {
 		t.Fatal(err)
 	}
-	if lot.ProductID != 102 || allocation.Quantity != "4.000" {
+	reserved, parseErr := stockNumber(allocation.Quantity)
+	if lot.ProductID != 102 || parseErr != nil || reserved.Cmp(big.NewRat(4, 1)) != 0 {
 		t.Fatalf("replacement order was not reserved from spicy stock: lot=%+v allocation=%+v", lot, allocation)
 	}
 	updateCookingOrder(t, service, 104, "finished", nil)
