@@ -1281,3 +1281,68 @@ adds the assortment package once. Missing inputs leave automatic total cost
 null. A 409 requires refreshing configuration or using a current client. A
 successful write with `refresh_required: true` is already committed; clients
 should retry GET rather than resubmit it.
+
+## Serbian receipt imports (v1)
+
+The API uses Bearer authentication and requires an explicit `X-Workspace-ID`.
+Enable with `RECEIPT_IMPORT_ENABLED=true`. Both comma-separated lists
+`RECEIPT_IMPORT_USER_IDS` and `RECEIPT_IMPORT_WORKSPACE_IDS` are required. Missing or invalid IDs disable access. Only the authenticated owner of a selected personal workspace can import.
+The workspace must use RSD and the user must have write access.
+Leave the flag off until the client and server are ready.
+Use a single process or sticky routing for drafts. A restart discards drafts.
+Amounts ending in `_minor` are integer para. Source unit prices and previous
+price totals are in RSD. Quantities are decimal strings on the import API.
+
+All routes below are relative to `/api/receipt-imports`.
+
+| Method and path | Contract |
+| --- | --- |
+| GET /capabilities | Returns enabled, version 1 and currency RSD. Hide import if disabled or absent. |
+| POST /preview | Send verification_url from a Serbian fiscal QR in the JSON body. Returns preview_id, expires_at, merchant, fiscal_time, currency, total_minor and groups. An existing purchase returns only import_id. |
+| POST /quote | Submit the selected groups as below. Response includes quote_id, expires_at, total_minor, excluded_minor and one price per ingredient. Each price reports its quantity, base unit, previous price if known and latest-price impact. A new quote replaces the preceding quote. |
+| POST /confirm | Send quote_id with a unique Idempotency-Key header (8–128 characters). A new import returns 201 with import_id, merchant, fiscal_time, total_minor and prices with price_id. Reuse the exact key and quote after network loss for a 200 replay. |
+| POST /cancel | Send preview_id to discard a draft. Returns 204. |
+| GET /{id} | Read the selected share of a confirmed import within this workspace. |
+
+Example quote for four kilograms from a five-kilogram line
+
+```json
+{
+  "preview_id": "opaque-preview",
+  "selections": [{
+    "group_id": "1",
+    "selected_quantity": "4",
+    "ingredient_id": 42,
+    "pack_size": "1",
+    "pack_unit": "kg",
+    "mapping_action": "save"
+  }]
+}
+```
+
+- Each group has id, name, code, unit, quantity, unit_price, total_minor and
+  optional mapping. A mapping contains ingredient_id, pack_size, pack_unit
+  and optional suggested. Require manual selection for suggested matches.
+  Use keep for a one-off choice, save to remember a verified pack or forget
+  to remove the rule on confirmation. Store identity includes seller tax ID,
+  item identifiers, unit and normalized full label.
+- Submit 1–100 distinct group IDs. Measured goods use their original unit
+  with multiplier 1. For pieces or unknown units supply the confirmed content
+  per source unit. Valid pack units are g, kg, ml, l and pcs. Piece counts are
+  integral. Decimal inputs allow 12 integer and 9 fractional digits.
+- Instead of an active ingredient_id the user may explicitly request
+  `"new_ingredient":{"name":"Example flour","type":"base"}`. Disclose shared
+  catalog visibility and potential linking/reactivation of an exact name
+  with the same type. No catalog mutation occurs before confirmation.
+- Group quantities consume original lines in order using discounted line
+  totals and half-up rounding in para. Price rows aggregate the business share
+  per ingredient in g, ml or pcs at fiscal time. A confirmed receipt cannot
+  be extended. Previous order snapshots are unchanged.
+- The 15-minute in-memory draft limit is eight per actor/workspace and 128
+  per process. Never log QR payloads or store the household basket. Clients
+  send only the verification URL to preview, never a photo.
+- 202 pending requests may retry after 30 seconds. 409 duplicate includes
+  import_id. Refresh on stale_quote, change the key only for a new operation,
+  and rescan on 410 expired. Handle 422 for invalid_receipt or invalid_selection,
+  429 for throttling, 503 for disabled/unavailable, and 401/403 for access
+  changes. Journal-only or unreconciled layouts require manual price entry.

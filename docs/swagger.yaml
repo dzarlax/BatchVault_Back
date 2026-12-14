@@ -54,6 +54,64 @@ definitions:
       total_revenue:
         type: number
     type: object
+  controllers.ReceiptCancelInput:
+    properties:
+      preview_id:
+        type: string
+    type: object
+  controllers.ReceiptConfirmInput:
+    properties:
+      quote_id:
+        type: string
+    type: object
+  controllers.ReceiptPreviewInput:
+    properties:
+      verification_url:
+        type: string
+    type: object
+  controllers.ReceiptPreviewOutput:
+    properties:
+      currency:
+        type: string
+      expires_at:
+        type: string
+      fiscal_time:
+        type: string
+      groups:
+        items:
+          $ref: '#/definitions/receipts.PreviewGroup'
+        type: array
+      merchant:
+        type: string
+      preview_id:
+        type: string
+      total_minor:
+        type: integer
+    type: object
+  controllers.ReceiptQuoteInput:
+    properties:
+      preview_id:
+        type: string
+      selections:
+        items:
+          $ref: '#/definitions/receipts.Selection'
+        type: array
+    type: object
+  controllers.ReceiptQuoteOutput:
+    properties:
+      excluded_minor:
+        type: integer
+      expires_at:
+        type: string
+      prices:
+        items:
+          $ref: '#/definitions/receipts.ResultPrice'
+        type: array
+      quote_id:
+        type: string
+      total_minor:
+        type: integer
+    type: object
   controllers.RecentOrder:
     properties:
       client_name:
@@ -133,6 +191,8 @@ definitions:
         type: integer
       quantity:
         type: integer
+    required:
+    - price
     type: object
   controllers.packagePatch:
     properties:
@@ -1015,6 +1075,9 @@ definitions:
     properties:
       client:
         $ref: '#/definitions/models.Client'
+      client_archived:
+        description: Computed by order list and detail queries only.
+        type: boolean
       client_id:
         type: integer
       comment:
@@ -1532,6 +1595,103 @@ definitions:
       workspace:
         $ref: '#/definitions/models.Workspace'
       workspace_id:
+        type: integer
+    type: object
+  receipts.IngredientInput:
+    properties:
+      name:
+        type: string
+      type:
+        type: string
+    type: object
+  receipts.Mapping:
+    properties:
+      ingredient_id:
+        type: integer
+      pack_size:
+        type: string
+      pack_unit:
+        type: string
+      suggested:
+        type: boolean
+    type: object
+  receipts.PreviewGroup:
+    properties:
+      code:
+        type: string
+      id:
+        type: string
+      mapping:
+        $ref: '#/definitions/receipts.Mapping'
+      name:
+        type: string
+      quantity:
+        type: string
+      total_minor:
+        type: integer
+      unit:
+        type: string
+      unit_price:
+        type: string
+    type: object
+  receipts.Previous:
+    properties:
+      price:
+        type: number
+      quantity:
+        type: number
+      unit:
+        type: string
+    type: object
+  receipts.ResultPrice:
+    properties:
+      ingredient_id:
+        type: integer
+      latest:
+        type: boolean
+      name:
+        type: string
+      previous:
+        $ref: '#/definitions/receipts.Previous'
+      price_id:
+        type: integer
+      quantity:
+        type: string
+      total_minor:
+        type: integer
+      unit:
+        type: string
+    type: object
+  receipts.Selection:
+    properties:
+      group_id:
+        type: string
+      ingredient_id:
+        type: integer
+      mapping_action:
+        type: string
+      new_ingredient:
+        $ref: '#/definitions/receipts.IngredientInput'
+      pack_size:
+        type: string
+      pack_unit:
+        type: string
+      selected_quantity:
+        type: string
+    type: object
+  receipts.Summary:
+    properties:
+      fiscal_time:
+        type: string
+      import_id:
+        type: integer
+      merchant:
+        type: string
+      prices:
+        items:
+          $ref: '#/definitions/receipts.ResultPrice'
+        type: array
+      total_minor:
         type: integer
     type: object
 host: localhost:8080
@@ -3707,6 +3867,156 @@ paths:
       summary: Change user password
       tags:
       - Profile
+  /api/receipt-imports/{id}:
+    get:
+      parameters:
+      - description: Workspace
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: integer
+      - description: Import ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/receipts.Summary'
+      security:
+      - BearerAuth: []
+      summary: Read the selected share of an imported receipt
+      tags:
+      - Receipt imports
+  /api/receipt-imports/cancel:
+    post:
+      parameters:
+      - description: Workspace
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: integer
+      - description: Draft
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.ReceiptCancelInput'
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Discard a receipt draft
+      tags:
+      - Receipt imports
+  /api/receipt-imports/capabilities:
+    get:
+      parameters:
+      - description: Workspace
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Check receipt support for the selected workspace
+      tags:
+      - Receipt imports
+  /api/receipt-imports/confirm:
+    post:
+      parameters:
+      - description: Workspace
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: integer
+      - description: Unique confirmation key
+        in: header
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: Quote
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.ReceiptConfirmInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/receipts.Summary'
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/receipts.Summary'
+      security:
+      - BearerAuth: []
+      summary: Commit a reviewed purchase exactly once
+      tags:
+      - Receipt imports
+  /api/receipt-imports/preview:
+    post:
+      parameters:
+      - description: Workspace
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: integer
+      - description: Fiscal URL
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.ReceiptPreviewInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/controllers.ReceiptPreviewOutput'
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Verify an ordinary Serbian sale without writing prices
+      tags:
+      - Receipt imports
+  /api/receipt-imports/quote:
+    post:
+      parameters:
+      - description: Workspace
+        in: header
+        name: X-Workspace-ID
+        required: true
+        type: integer
+      - description: Selected groups
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.ReceiptQuoteInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/controllers.ReceiptQuoteOutput'
+      security:
+      - BearerAuth: []
+      summary: Calculate the selected production share
+      tags:
+      - Receipt imports
   /api/recipes:
     get:
       parameters:
@@ -3881,6 +4191,12 @@ paths:
             additionalProperties:
               type: string
             type: object
+        "409":
+          description: Duplicate recipe ingredient
+          schema:
+            additionalProperties:
+              type: string
+            type: object
       security:
       - BearerAuth: []
       summary: Add an ingredient to a recipe
@@ -3922,6 +4238,12 @@ paths:
             type: object
         "404":
           description: Recipe or Ingredient not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Duplicate recipe ingredient
           schema:
             additionalProperties:
               type: string
