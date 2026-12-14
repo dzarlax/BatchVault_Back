@@ -3380,6 +3380,247 @@
                 }
             }
         },
+        "/api/receipt-imports/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Receipt imports"
+                ],
+                "summary": "Discard a receipt draft",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Workspace",
+                        "name": "X-Workspace-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Draft",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.ReceiptCancelInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/api/receipt-imports/capabilities": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Receipt imports"
+                ],
+                "summary": "Check receipt support for the selected workspace",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Workspace",
+                        "name": "X-Workspace-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/receipt-imports/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Receipt imports"
+                ],
+                "summary": "Commit a reviewed purchase exactly once",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Workspace",
+                        "name": "X-Workspace-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unique confirmation key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Quote",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.ReceiptConfirmInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/receipts.Summary"
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/receipts.Summary"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/receipt-imports/preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Receipt imports"
+                ],
+                "summary": "Verify an ordinary Serbian sale without writing prices",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Workspace",
+                        "name": "X-Workspace-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Fiscal URL",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.ReceiptPreviewInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.ReceiptPreviewOutput"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/api/receipt-imports/quote": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Receipt imports"
+                ],
+                "summary": "Calculate the selected production share",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Workspace",
+                        "name": "X-Workspace-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Selected groups",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.ReceiptQuoteInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.ReceiptQuoteOutput"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/receipt-imports/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Receipt imports"
+                ],
+                "summary": "Read the selected share of an imported receipt",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Workspace",
+                        "name": "X-Workspace-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Import ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/receipts.Summary"
+                        }
+                    }
+                }
+            }
+        },
         "/api/recipes": {
             "get": {
                 "security": [
@@ -3661,6 +3902,15 @@
                                 "type": "string"
                             }
                         }
+                    },
+                    "409": {
+                        "description": "Duplicate recipe ingredient",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
                     }
                 }
             }
@@ -3723,6 +3973,15 @@
                     },
                     "404": {
                         "description": "Recipe or Ingredient not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Duplicate recipe ingredient",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -4261,6 +4520,96 @@
                 }
             }
         },
+        "controllers.ReceiptCancelInput": {
+            "type": "object",
+            "properties": {
+                "preview_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "controllers.ReceiptConfirmInput": {
+            "type": "object",
+            "properties": {
+                "quote_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "controllers.ReceiptPreviewInput": {
+            "type": "object",
+            "properties": {
+                "verification_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "controllers.ReceiptPreviewOutput": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "fiscal_time": {
+                    "type": "string"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/receipts.PreviewGroup"
+                    }
+                },
+                "merchant": {
+                    "type": "string"
+                },
+                "preview_id": {
+                    "type": "string"
+                },
+                "total_minor": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controllers.ReceiptQuoteInput": {
+            "type": "object",
+            "properties": {
+                "preview_id": {
+                    "type": "string"
+                },
+                "selections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/receipts.Selection"
+                    }
+                }
+            }
+        },
+        "controllers.ReceiptQuoteOutput": {
+            "type": "object",
+            "properties": {
+                "excluded_minor": {
+                    "type": "integer"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/receipts.ResultPrice"
+                    }
+                },
+                "quote_id": {
+                    "type": "string"
+                },
+                "total_minor": {
+                    "type": "integer"
+                }
+            }
+        },
         "controllers.RecentOrder": {
             "type": "object",
             "properties": {
@@ -4364,6 +4713,9 @@
         },
         "controllers.orderItemInput": {
             "type": "object",
+            "required": [
+                "price"
+            ],
             "properties": {
                 "cost_price": {
                     "type": "number"
@@ -5715,6 +6067,10 @@
                 "client": {
                     "$ref": "#/definitions/models.Client"
                 },
+                "client_archived": {
+                    "description": "Computed by order list and detail queries only.",
+                    "type": "boolean"
+                },
                 "client_id": {
                     "type": "integer"
                 },
@@ -6492,6 +6848,155 @@
                     "$ref": "#/definitions/models.Workspace"
                 },
                 "workspace_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "receipts.IngredientInput": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "receipts.Mapping": {
+            "type": "object",
+            "properties": {
+                "ingredient_id": {
+                    "type": "integer"
+                },
+                "pack_size": {
+                    "type": "string"
+                },
+                "pack_unit": {
+                    "type": "string"
+                },
+                "suggested": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "receipts.PreviewGroup": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mapping": {
+                    "$ref": "#/definitions/receipts.Mapping"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "string"
+                },
+                "total_minor": {
+                    "type": "integer"
+                },
+                "unit": {
+                    "type": "string"
+                },
+                "unit_price": {
+                    "type": "string"
+                }
+            }
+        },
+        "receipts.Previous": {
+            "type": "object",
+            "properties": {
+                "price": {
+                    "type": "number"
+                },
+                "quantity": {
+                    "type": "number"
+                },
+                "unit": {
+                    "type": "string"
+                }
+            }
+        },
+        "receipts.ResultPrice": {
+            "type": "object",
+            "properties": {
+                "ingredient_id": {
+                    "type": "integer"
+                },
+                "latest": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "previous": {
+                    "$ref": "#/definitions/receipts.Previous"
+                },
+                "price_id": {
+                    "type": "integer"
+                },
+                "quantity": {
+                    "type": "string"
+                },
+                "total_minor": {
+                    "type": "integer"
+                },
+                "unit": {
+                    "type": "string"
+                }
+            }
+        },
+        "receipts.Selection": {
+            "type": "object",
+            "properties": {
+                "group_id": {
+                    "type": "string"
+                },
+                "ingredient_id": {
+                    "type": "integer"
+                },
+                "mapping_action": {
+                    "type": "string"
+                },
+                "new_ingredient": {
+                    "$ref": "#/definitions/receipts.IngredientInput"
+                },
+                "pack_size": {
+                    "type": "string"
+                },
+                "pack_unit": {
+                    "type": "string"
+                },
+                "selected_quantity": {
+                    "type": "string"
+                }
+            }
+        },
+        "receipts.Summary": {
+            "type": "object",
+            "properties": {
+                "fiscal_time": {
+                    "type": "string"
+                },
+                "import_id": {
+                    "type": "integer"
+                },
+                "merchant": {
+                    "type": "string"
+                },
+                "prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/receipts.ResultPrice"
+                    }
+                },
+                "total_minor": {
                     "type": "integer"
                 }
             }

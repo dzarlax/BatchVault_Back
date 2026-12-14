@@ -57,6 +57,7 @@ func ConnectDatabase() {
 		&models.WorkspaceIngredient{},
 		&models.RecipeIngredient{},
 		&models.Price{},
+		&models.ReceiptImport{}, &models.ReceiptImportLine{}, &models.ReceiptMapping{},
 		&models.CookingSession{},
 		&models.CookingSessionIngredient{},
 		&models.Client{},

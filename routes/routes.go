@@ -81,6 +81,8 @@ func SetupRoutes(router *gin.Engine) {
 		protectedRoutes.PUT("/products/:id", controllers.UpdateProduct)
 		protectedRoutes.DELETE("/products/:id", controllers.DeleteProduct)
 
+		controllers.RegisterReceiptImports(protectedRoutes)
+
 		// Price routes
 		protectedRoutes.POST("/prices", controllers.AddPrice)
 		protectedRoutes.GET("/prices", controllers.GetPrices)
