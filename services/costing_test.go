@@ -75,6 +75,45 @@ func assertCost(t *testing.T, e *models.CostEstimate, want float64) {
 		t.Fatalf("estimate=%+v, want %.2f", e, want)
 	}
 }
+
+func TestRecipeLineCostContract(t *testing.T) {
+	for _, tc := range []struct {
+		name, purchaseUnit, recipeUnit, quantity string
+		price, want                              float64
+		status                                   string
+	}{
+		{"grams", "kg", "g", "20", 600, 12, "complete"},
+		{"kilograms", "g", "kg", "1,5", 0.6, 900, "complete"},
+		{"milliliters", "L", "ml", "20", 600, 12, "complete"},
+		{"liters", "ml", "L", "1.5", 0.6, 900, "complete"},
+		{"same unit", "g", "g", "1.5", 2, 3, "complete"},
+		{"tiny rate", "kg", "g", "20", 0.1, 0.002, "complete"},
+		{"free", "kg", "g", "20", 0, 0, "complete"},
+		{"incompatible", "kg", "ml", "20", 600, 0, "incomplete"},
+		{"invalid", "kg", "g", "1,2.3", 600, 0, "incomplete"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCostingFixture(t)
+			if err := f.db.Model(&models.Price{}).Where("ingredient_id = ?", f.ingredientA.ID).
+				Updates(map[string]any{"unit": tc.purchaseUnit, "price": tc.price}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.Model(&models.RecipeIngredient{}).Where("recipe_id = ?", f.recipeA.ID).
+				Updates(map[string]any{"unit": tc.recipeUnit, "quantity": tc.quantity}).Error; err != nil {
+				t.Fatal(err)
+			}
+			recipes := []models.Recipe{f.recipeA}
+			if err := NewCosting(f.db, f.workspace.ID).AttachRecipes(recipes); err != nil {
+				t.Fatal(err)
+			}
+			line := recipes[0].RecipeIngredients[0]
+			if line.CostStatus != tc.status || line.CalculatedCost != tc.want || line.Unit != tc.recipeUnit {
+				t.Errorf("got %s %v for %s, want %s %v for %s", line.CostStatus, line.CalculatedCost, line.Unit, tc.status, tc.want, tc.recipeUnit)
+			}
+		})
+	}
+}
+
 func TestCostingOrdinaryAssortmentAndManual(t *testing.T) {
 	f := newCostingFixture(t)
 	assertCost(t, estimateForTest(t, f, models.Product{CostMode: "recipe", CostRecipeID: &f.recipeA.ID, PackageID: f.pkg.ID}), 310)

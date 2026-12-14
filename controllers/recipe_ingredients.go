@@ -3,14 +3,57 @@ package controllers
 import (
 	"errors"
 	"log"
-	"mobile-backend-go/database"
-	"mobile-backend-go/models"
+	"math"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+
+	"mobile-backend-go/database"
+	"mobile-backend-go/models"
+	"mobile-backend-go/services"
 )
+
+var recipeQuantityPattern = regexp.MustCompile(`^[0-9]+([.,][0-9]+)?$`)
+
+func normalizeRecipeQuantity(raw string) (string, bool) {
+	text := strings.TrimSpace(raw)
+	if !recipeQuantityPattern.MatchString(text) {
+		return "", false
+	}
+	n, err := services.ParseCostDecimal(text)
+	if err != nil || n.Sign() <= 0 {
+		return "", false
+	}
+	// Check the range used by clients without rounding the stored decimal.
+	value, _ := n.Float64()
+	if value == 0 || math.IsInf(value, 0) {
+		return "", false
+	}
+	return strings.Replace(text, ",", ".", 1), true
+}
+
+var errDuplicateRecipeIngredient = errors.New("ingredient already in recipe")
+var errInvalidRecipeIngredient = errors.New("invalid ingredient")
+
+func writeRecipeLineError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Recipe not found"})
+	case errors.Is(err, errInvalidRecipeIngredient):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ingredient ID"})
+	case errors.Is(err, database.ErrWorkspaceIngredientNotActive):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Ingredient is not in workspace"})
+	case errors.Is(err, errDuplicateRecipeIngredient):
+		c.JSON(http.StatusConflict, gin.H{"code": "duplicate_recipe_ingredient", "error": "This ingredient already appears in the recipe. Refresh the recipe and review its composition."})
+	default:
+		log.Printf("Recipe ingredient mutation failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update recipe ingredients"})
+	}
+}
 
 // AddIngredientToRecipe adds ingredient to recipe
 // @Summary Add an ingredient to a recipe
@@ -25,11 +68,12 @@ import (
 // @Failure 400 {object} map[string]string "Bad request"
 // @Failure 401 {object} map[string]string "Unauthorized"
 // @Failure 404 {object} map[string]string "Recipe not found"
+// @Failure 409 {object} map[string]string "Duplicate recipe ingredient"
 // @Router /api/recipes/{recipe_id}/ingredients [post]
 func AddIngredientToRecipe(c *gin.Context) {
 	workspaceID := c.MustGet("workspaceID").(uint)
 	recipeID, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
+	if err != nil || recipeID <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid recipe ID"})
 		return
 	}
@@ -41,51 +85,44 @@ func AddIngredientToRecipe(c *gin.Context) {
 		return
 	}
 
-	// Verify recipe ownership
-	var recipe models.Recipe
-	if err := database.DB.Where("id = ? AND workspace_id = ?", recipeID, workspaceID).First(&recipe).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Recipe not found"})
+	quantity, ok := normalizeRecipeQuantity(requestData.Quantity)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Quantity must be a positive decimal string"})
 		return
 	}
-
-	var ingredient models.Ingredient
-	if err := database.DB.First(&ingredient, requestData.IngredientID).Error; err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ingredient ID"})
-		return
-	}
-	if err := prepareWorkspaceIngredientForWrite(workspaceID, requestData.IngredientID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ingredient ID"})
-			return
+	newRecipeIngredient := models.RecipeIngredient{RecipeID: uint(recipeID), IngredientID: requestData.IngredientID, Quantity: quantity, Unit: requestData.Unit}
+	err = database.RecipeCookingMutation(database.DB, workspaceID, uint(recipeID), func(tx *gorm.DB) error {
+		// Check after locking the recipe so a concurrent writer cannot add the same pair.
+		var count int64
+		if err := tx.Model(&models.RecipeIngredient{}).Where("recipe_id = ? AND ingredient_id = ?", recipeID, requestData.IngredientID).Count(&count).Error; err != nil {
+			return err
 		}
-		if errors.Is(err, database.ErrWorkspaceIngredientNotActive) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Ingredient is not in workspace"})
-			return
+		if count > 0 {
+			return errDuplicateRecipeIngredient
 		}
-		log.Printf("Failed to validate recipe ingredient workspace membership: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate ingredient workspace membership"})
+		var ingredient models.Ingredient
+		if err := tx.First(&ingredient, requestData.IngredientID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errInvalidRecipeIngredient
+			}
+			return err
+		}
+		if err := prepareWorkspaceIngredientForWrite(tx, workspaceID, requestData.IngredientID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errInvalidRecipeIngredient
+			}
+			return err
+		}
+		if err := tx.Create(&newRecipeIngredient).Error; err != nil {
+			return err
+		}
+		newRecipeIngredient.Ingredient = ingredient
+		return nil
+	})
+	if err != nil {
+		writeRecipeLineError(c, err)
 		return
 	}
-
-	// Create RecipeIngredient model from DTO
-	newRecipeIngredient := models.RecipeIngredient{
-		RecipeID:     uint(recipeID),
-		IngredientID: requestData.IngredientID,
-		Quantity:     requestData.Quantity,
-		Unit:         requestData.Unit,
-	}
-
-	if err := database.RecipeCookingMutation(database.DB, workspaceID, uint(recipeID), func(tx *gorm.DB) error { return tx.Create(&newRecipeIngredient).Error }); err != nil {
-		log.Printf("Failed to add ingredient to recipe: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to add ingredient to recipe"})
-		return
-	}
-
-	// Preload Ingredient for response
-	if err := database.DB.Preload("Ingredient").First(&newRecipeIngredient, newRecipeIngredient.ID).Error; err != nil {
-		log.Printf("Failed to load recipe ingredient with ingredient: %v", err)
-	}
-
 	c.JSON(http.StatusCreated, newRecipeIngredient)
 }
 
@@ -100,30 +137,34 @@ func AddIngredientToRecipe(c *gin.Context) {
 // @Failure 400 {object} map[string]string "Bad request"
 // @Failure 401 {object} map[string]string "Unauthorized"
 // @Failure 404 {object} map[string]string "Recipe or Ingredient not found"
+// @Failure 409 {object} map[string]string "Duplicate recipe ingredient"
 // @Router /api/recipes/{recipe_id}/ingredients/{ingredient_id} [delete]
 func DeleteIngredientFromRecipe(c *gin.Context) {
 	workspaceID := c.MustGet("workspaceID").(uint)
 	recipeID, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
+	if err != nil || recipeID <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid recipe ID"})
 		return
 	}
 	ingredientID, err := strconv.Atoi(c.Param("ingredient_id"))
-	if err != nil {
+	if err != nil || ingredientID <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ingredient ID"})
 		return
 	}
 
-	var recipe models.Recipe
-	if err := database.DB.Where("id = ? AND workspace_id = ?", recipeID, workspaceID).First(&recipe).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Recipe not found"})
-		return
-	}
-
-	if err := database.RecipeCookingMutation(database.DB, workspaceID, uint(recipeID), func(tx *gorm.DB) error {
-		return tx.Where("recipe_id = ? AND ingredient_id = ?", recipeID, ingredientID).Delete(&models.RecipeIngredient{}).Error
-	}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete ingredient from recipe"})
+	err = database.RecipeCookingMutation(database.DB, workspaceID, uint(recipeID), func(tx *gorm.DB) error {
+		// Roll back the entire soft delete if legacy data makes the pair ambiguous.
+		result := tx.Where("recipe_id = ? AND ingredient_id = ?", recipeID, ingredientID).Delete(&models.RecipeIngredient{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected > 1 {
+			return errDuplicateRecipeIngredient
+		}
+		return nil
+	})
+	if err != nil {
+		writeRecipeLineError(c, err)
 		return
 	}
 

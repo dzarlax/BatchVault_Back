@@ -63,7 +63,7 @@ func AddPrice(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ingredient ID"})
 		return
 	}
-	if err := prepareWorkspaceIngredientForWrite(workspaceID, requestData.IngredientID); err != nil {
+	if err := prepareWorkspaceIngredientForWrite(database.DB, workspaceID, requestData.IngredientID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ingredient ID"})
 			return

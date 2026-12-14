@@ -22,4 +22,7 @@ type Order struct {
 	User        User           `json:"user" gorm:"foreignKey:UserID"`
 	Workspace   Workspace      `json:"workspace" gorm:"foreignKey:WorkspaceID"`
 	Items       []OrderItem    `json:"items" gorm:"foreignKey:OrderID"`
+
+	// Computed by order list and detail queries only.
+	ClientArchived bool `json:"client_archived" gorm:"->;-:migration"`
 }

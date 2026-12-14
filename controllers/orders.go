@@ -15,6 +15,17 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// Resolve the archive marker in the order query without loading deleted contact details.
+func orderReadQuery(workspaceID uint) *gorm.DB {
+	return database.DB.Model(&models.Order{}).
+		Select(`orders.*, EXISTS (SELECT 1 FROM clients
+			WHERE clients.id = orders.client_id AND clients.workspace_id = orders.workspace_id
+			AND clients.deleted_at IS NOT NULL) AS client_archived`).
+		Where("orders.workspace_id = ?", workspaceID).
+		Preload("Client", "workspace_id = ?", workspaceID).
+		Preload("Items").Preload("Items.Product").Preload("Items.Product.Package")
+}
+
 // GetOrder returns an order by ID
 // @Summary Get an order by ID
 // @Description Fetch an order by its ID
@@ -37,13 +48,7 @@ func GetOrder(c *gin.Context) {
 	}
 
 	var order models.Order
-	if err := database.DB.
-		Where("id = ? AND workspace_id = ?", orderID, workspaceID).
-		Preload("Client").
-		Preload("Items").
-		Preload("Items.Product").
-		Preload("Items.Product.Package").
-		First(&order).Error; err != nil {
+	if err := orderReadQuery(workspaceID).Where("orders.id = ?", orderID).First(&order).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
 		return
 	}
@@ -65,13 +70,7 @@ func GetOrders(c *gin.Context) {
 	workspaceID := c.MustGet("workspaceID").(uint)
 
 	var orders []models.Order
-	if err := database.DB.
-		Where("workspace_id = ?", workspaceID).
-		Preload("Client").
-		Preload("Items").
-		Preload("Items.Product").
-		Preload("Items.Product.Package").
-		Order("date DESC, created_at DESC").
+	if err := orderReadQuery(workspaceID).Order("date DESC, created_at DESC").
 		Find(&orders).Error; err != nil {
 		log.Printf("Failed to fetch orders for workspaceID %v: %v", workspaceID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch orders"})
@@ -237,7 +236,7 @@ func DeleteOrder(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Order deleted successfully"})
 }
 
-func dispatchOrderNotification(eventType string, orderID uint, workspaceID uint) {
+var dispatchOrderNotification = func(eventType string, orderID uint, workspaceID uint) {
 	notification := services.OrderNotification{Type: eventType, OrderID: orderID, WorkspaceID: workspaceID}
 	go services.NotifyOrderEvent(context.Background(), notification)
 }
