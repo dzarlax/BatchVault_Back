@@ -212,3 +212,88 @@ func TestCookingFeatureOffBlocksNewStockButAllowsExistingLedgerCorrection(t *tes
 		t.Fatal("signed correction did not subtract", stock.Lots)
 	}
 }
+
+func TestCookingPreviewBlockersAndIsolation(t *testing.T) {
+	f := setupCookingController(t)
+	if err := database.DB.Model(&models.Product{}).Where("id = ?", f.PersonalProduct.ID).Update("cost_recipe_id", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.DB.Model(&models.Package{}).Where("id = ?", f.PersonalPackage.ID).Update("net_weight_g", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	request := func(ids ...uint) *httptest.ResponseRecorder {
+		return runWorkspaceJSONRequest(f.User.ID, f.PersonalWorkspace.ID, PreviewCookingPlan, "POST", "/cooking/plan-preview", "/cooking/plan-preview", map[string]any{"order_ids": ids})
+	}
+	r := request(f.PersonalOrder.ID)
+	var reply struct {
+		Code   string
+		Issues []struct {
+			Code, Action string
+			OrderID      uint `json:"order_id"`
+			ProductID    uint `json:"product_id"`
+			PackageID    uint `json:"package_id"`
+		}
+	}
+	if err := json.Unmarshal(r.Body.Bytes(), &reply); err != nil || r.Code != 400 || reply.Code != "recipe_missing" || len(reply.Issues) != 2 {
+		t.Fatalf("preview error: %v %d %s", err, r.Code, r.Body)
+	}
+	if reply.Issues[0].Action != "edit_product" || reply.Issues[0].ProductID != f.PersonalProduct.ID || reply.Issues[1].PackageID != f.PersonalPackage.ID || reply.Issues[1].Action != "edit_package" {
+		t.Fatal("missing product or package links")
+	}
+	reply.Issues = nil
+	r = request(f.SecondOrder.ID)
+	if err := json.Unmarshal(r.Body.Bytes(), &reply); err != nil || r.Code != 404 || reply.Code != "not_found" || len(reply.Issues) != 1 || reply.Issues[0].Code != "not_found" || reply.Issues[0].ProductID != 0 || reply.Issues[0].PackageID != 0 {
+		t.Fatalf("unexpected workspace response: %v %s", err, r.Body)
+	}
+	unknown := request(f.SecondOrder.ID + 1000)
+	if unknown.Code != 404 {
+		t.Fatal("missing orders should look like inaccessible orders")
+	}
+	for _, model := range []any{&models.CookingRun{}, &models.CookingEvent{}, &models.CookingStockAllocation{}} {
+		var count int64
+		if err := database.DB.Model(model).Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("preview wrote %T: %v", model, err)
+		}
+	}
+}
+
+func TestCookingStockOptionPreviewHTTP(t *testing.T) {
+	f := setupCookingController(t)
+	preview := func(uses []models.CookingStockUse) models.CookingPlanPreview {
+		t.Helper()
+		path := "/cooking/plan-preview"
+		res := runWorkspaceJSONRequest(f.User.ID, f.PersonalWorkspace.ID, PreviewCookingPlan, "POST", path, path, models.CookingPlanInput{OrderIDs: []uint{f.PersonalOrder.ID}, StockUses: uses})
+		var p models.CookingPlanPreview
+		if err := json.Unmarshal(res.Body.Bytes(), &p); res.Code != 200 || err != nil || p.StockOptions == nil {
+			t.Fatalf("invalid preview %d %s", res.Code, res.Body)
+		}
+		return p
+	}
+	first := preview(nil)
+	if len(first.StockOptions) != 0 {
+		t.Fatal("empty stock should return an empty list")
+	}
+	path := "/cooking-stock/adjustments"
+	res := runWorkspaceJSONRequest(f.User.ID, f.PersonalWorkspace.ID, AdjustCookingStock, "POST", path, path, models.CookingAdjustmentInput{Kind: "initial", ProductID: f.PersonalProduct.ID, Reason: "Test package", OperationID: uuid.NewString(), Quantity: "1", StockVersion: first.StockVersion})
+	if res.Code != 200 {
+		t.Fatalf("stock adjustment %d %s", res.Code, res.Body)
+	}
+	p := preview(nil)
+	if len(p.StockOptions) != 1 || p.StockOptions[0].MaxQuantity != "1.000" {
+		t.Fatalf("options %+v", p.StockOptions)
+	}
+	lot := p.StockOptions[0].LotID
+	net := preview([]models.CookingStockUse{{LotID: lot, Quantity: "1"}})
+	if net.Plan.Flavors[0].TargetFinishedG != "0.000" || len(net.StockOptions) != 1 || net.StockOptions[0] != p.StockOptions[0] || net.StockVersion != p.StockVersion {
+		t.Fatal("a fully covered order must retain its editable selection")
+	}
+	if again := preview(nil); again.SourceSignature != p.SourceSignature || again.StockVersion != p.StockVersion {
+		t.Fatal("preview changed stock")
+	}
+	for _, table := range []any{&models.CookingStockAllocation{}, &models.CookingRun{}} {
+		var count int64
+		if e := database.DB.Model(table).Count(&count).Error; e != nil || count != 0 {
+			t.Fatalf("preview wrote %T: %d %v", table, count, e)
+		}
+	}
+}

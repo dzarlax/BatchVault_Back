@@ -37,18 +37,22 @@ type CookingRecipeSnapshot struct {
 }
 
 type CookingProductSnapshot struct {
-	ID                   uint               `json:"id"`
-	Name                 string             `json:"name"`
-	NetWeightG           string             `json:"net_weight_g"`
-	ConfigurationVersion uint               `json:"configuration_version"`
-	Components           []CookingComponent `json:"components"`
+	Configuration        *OrderConfiguration `json:"configuration,omitempty"`
+	CatalogProductID     uint                `json:"catalog_product_id,omitempty"`
+	PhysicalKey          string              `json:"physical_key,omitempty"`
+	ID                   uint                `json:"id"`
+	Name                 string              `json:"name"`
+	NetWeightG           string              `json:"net_weight_g"`
+	ConfigurationVersion uint                `json:"configuration_version"`
+	Components           []CookingComponent  `json:"components"`
 }
 
 type CookingOrderLine struct {
-	OrderID     uint `json:"order_id"`
-	OrderItemID uint `json:"order_item_id"`
-	ProductID   uint `json:"product_id"`
-	Quantity    int  `json:"quantity"`
+	Configuration *OrderConfiguration `json:"configuration,omitempty"`
+	OrderID       uint                `json:"order_id"`
+	OrderItemID   uint                `json:"order_item_id"`
+	ProductID     uint                `json:"product_id"`
+	Quantity      int                 `json:"quantity"`
 }
 
 type CookingFlavorPlan struct {
@@ -62,10 +66,11 @@ type CookingFlavorPlan struct {
 }
 
 type CookingPlan struct {
-	Flavors    []CookingFlavorPlan      `json:"flavors"`
-	Products   []CookingProductSnapshot `json:"products"`
-	OrderLines []CookingOrderLine       `json:"order_lines"`
-	Issues     []CookingIssue           `json:"issues"`
+	ShoppingList []ShoppingItem           `json:"shopping_list,omitempty"`
+	Flavors      []CookingFlavorPlan      `json:"flavors"`
+	Products     []CookingProductSnapshot `json:"products"`
+	OrderLines   []CookingOrderLine       `json:"order_lines"`
+	Issues       []CookingIssue           `json:"issues"`
 }
 
 type CookingPreparationFlavorInput struct {
@@ -75,6 +80,8 @@ type CookingPreparationFlavorInput struct {
 }
 
 type CookingPreparationInput struct {
+	TrackProgress   bool                            `json:"track_progress,omitempty"`
+	Cost            *CookingCostInput               `json:"cost,omitempty"`
 	RunID           *uint                           `json:"run_id,omitempty"`
 	RecipeID        *uint                           `json:"recipe_id,omitempty"`
 	PreparedMeatG   string                          `json:"prepared_meat_g"`
@@ -94,6 +101,7 @@ type CookingPreparedFlavor struct {
 }
 
 type CookingPreparation struct {
+	CostPreview      *CookingCostPreview       `json:"cost_preview,omitempty"`
 	PreparedMeatG    string                    `json:"prepared_meat_g"`
 	AllocatedMeatG   string                    `json:"allocated_meat_g"`
 	UnallocatedMeatG string                    `json:"unallocated_meat_g"`
@@ -107,6 +115,7 @@ type CookingPackingLineInput struct {
 }
 
 type CookingPackingPreview struct {
+	Packaging   *PackagingSummary         `json:"packaging,omitempty"`
 	Lines       []CookingPackingLineInput `json:"lines"`
 	TotalPacks  int                       `json:"total_packs"`
 	Consumption []CookingComponent        `json:"consumption"`

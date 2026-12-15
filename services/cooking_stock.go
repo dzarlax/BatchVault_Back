@@ -3,8 +3,10 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gorm.io/gorm"
 	"math/big"
+	"mobile-backend-go/database"
 	"mobile-backend-go/models"
 	"strings"
 )
@@ -23,7 +25,7 @@ func (s CookingService) holdPlanStock(tx *gorm.DB, run *models.CookingRun, uses 
 			return e
 		}
 		if lot.Kind == "packaged" {
-			if e = s.reservePackages(tx, run, lot, use.Quantity); e != nil {
+			if e = s.reservePackages(tx, run, lot, use.Quantity, nil); e != nil {
 				return e
 			}
 		} else {
@@ -42,13 +44,13 @@ func (s CookingService) holdPlanStock(tx *gorm.DB, run *models.CookingRun, uses 
 	}
 	return nil
 }
-func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot models.CookingStockLot, quantity string) error {
+func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot models.CookingStockLot, quantity string, tracked map[string]int) error {
 	remaining, e := stockNumber(quantity)
 	if e != nil {
 		return e
 	}
 	for _, line := range run.Plan.OrderLines {
-		if line.ProductID != lot.ProductID || remaining.Sign() == 0 {
+		if line.ProductID != lotKey(lot) || remaining.Sign() == 0 {
 			continue
 		}
 		var item models.OrderItem
@@ -61,12 +63,12 @@ func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot
 		if e = tx.Where("id = ? AND workspace_id = ?", line.OrderID, s.WorkspaceID).First(&order).Error; e != nil {
 			return e
 		}
-		if order.Status == "finished" || order.Status == "canceled" || item.ProductID != lot.ProductID {
+		if order.Status == "finished" || order.Status == "canceled" || !itemMatchesLot(item, lot) {
 			continue
 		}
 		held := new(big.Rat)
 		var prior []models.CookingStockAllocation
-		if e = tx.Table("cooking_stock_allocations AS a").Select("a.*").Joins("JOIN cooking_stock_lots AS l ON l.id = a.lot_id AND l.workspace_id = a.workspace_id").Where("a.workspace_id = ? AND a.order_item_id = ? AND a.kind = ? AND a.state IN ? AND l.product_id = ?", s.WorkspaceID, item.ID, "order", []string{"held", "consumed"}, item.ProductID).Find(&prior).Error; e != nil {
+		if e = tx.Table("cooking_stock_allocations AS a").Select("a.*").Joins("JOIN cooking_stock_lots AS l ON l.id = a.lot_id AND l.workspace_id = a.workspace_id").Where("a.workspace_id = ? AND a.order_item_id = ? AND a.kind = ? AND a.state IN ? AND l.product_id = ? AND COALESCE(l.physical_key, '') = ?", s.WorkspaceID, item.ID, "order", []string{"held", "consumed"}, item.ProductID, lot.PhysicalKey).Find(&prior).Error; e != nil {
 			return e
 		}
 		for _, a := range prior {
@@ -77,6 +79,18 @@ func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot
 			held.Add(held, n)
 		}
 		needed := new(big.Rat).Sub(big.NewRat(int64(item.Quantity), 1), held)
+		if tracked != nil {
+			// A tracked pack belongs to the exact order line selected on the phone.
+			count := tracked[fmt.Sprintf("%d-%d", line.OrderID, line.OrderItemID)]
+			if count == 0 {
+				continue
+			}
+			selected := big.NewRat(int64(count), 1)
+			if selected.Cmp(needed) > 0 || selected.Cmp(remaining) > 0 {
+				return cookingConflict("progress_mismatch", "An order no longer needs the recorded packages")
+			}
+			needed = selected
+		}
 		if needed.Sign() <= 0 {
 			continue
 		}
@@ -92,6 +106,9 @@ func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot
 			return e
 		}
 		remaining.Sub(remaining, needed)
+	}
+	if tracked != nil && remaining.Sign() != 0 {
+		return cookingConflict("progress_mismatch", "Unable to reserve all recorded packages for their orders")
 	}
 	return tx.Model(&models.CookingStockLot{}).Where("id = ? AND workspace_id = ?", lot.ID, s.WorkspaceID).Update("reserved", lot.Reserved).Error
 }
@@ -196,6 +213,17 @@ func validateCookingOutput(run models.CookingRun, output []models.CookingCompone
 	return result, nil
 }
 func (s CookingService) PackingPreview(id uint, input models.CookingPackingInput) (models.CookingPackingPreview, error) {
+	var preview models.CookingPackingPreview
+	err := database.CostingTransaction(s.DB, true, func(tx *gorm.DB) error {
+		s.DB = tx
+		var e error
+		preview, e = s.packingPreview(id, input)
+		return e
+	})
+	return preview, err
+}
+
+func (s CookingService) packingPreview(id uint, input models.CookingPackingInput) (models.CookingPackingPreview, error) {
 	run, e := s.Run(id)
 	if e != nil {
 		return models.CookingPackingPreview{}, e
@@ -223,7 +251,12 @@ func (s CookingService) PackingPreview(id uint, input models.CookingPackingInput
 			}
 		}
 	}
-	return CalculateCookingPacking(run.Plan.Products, available, input.Lines)
+	preview, err := CalculateCookingPacking(run.Plan.Products, available, input.Lines)
+	if err != nil {
+		return preview, err
+	}
+	preview.Packaging, err = s.packagingQuote(s.DB, id, input.Lines, input.Packaging)
+	return preview, err
 }
 func (s CookingService) Results(id uint, input models.CookingResultInput) (json.RawMessage, error) {
 	request := struct {
@@ -235,6 +268,11 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 		if e := tx.Where("workspace_id = ? AND id = ?", s.WorkspaceID, id).First(&run).Error; e != nil {
 			return 0, e
 		}
+		tracked, err := s.closeProgress(tx, run, input)
+		if err != nil {
+			return 0, err
+		}
+
 		if e := versionCooking(run.Version, input.Version); e != nil {
 			return 0, e
 		}
@@ -246,6 +284,16 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 		}
 		output, e := validateCookingOutput(run, input.ActualUsableG)
 		if e != nil {
+			return 0, e
+		}
+		if input.Packing != nil && input.Packing.Cost != nil {
+			return 0, expenseError()
+		}
+		costs, e := s.costPlan(tx, run, input.Cost, input.ActualUsableG, input.Packing, true)
+		if e != nil {
+			return 0, e
+		}
+		if e = costs.record(tx, run, input.OperationID); e != nil {
 			return 0, e
 		}
 		names := map[uint]string{}
@@ -262,6 +310,9 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 			if err != nil {
 				return 0, err
 			}
+			if e = costs.source(tx, lot); e != nil {
+				return 0, e
+			}
 			if quantity.Sign() > 0 {
 				outputSources = append(outputSources, models.CookingStockUse{LotID: lot.ID, Quantity: lot.Quantity})
 			}
@@ -274,12 +325,13 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 		}
 		if input.Packing != nil {
 			packing := *input.Packing
+			packing.OperationID = input.OperationID
 			if len(packing.Sources) > 0 {
 				// Preview combines explicit external sources with this new output.
 				// Its new lot IDs are server-owned and cannot be selected by the caller.
 				packing.Sources = append(append([]models.CookingStockUse(nil), packing.Sources...), outputSources...)
 			}
-			if e = s.applyPacking(tx, &run, packing); e != nil {
+			if e = s.applyPacking(tx, &run, packing, costs, tracked); e != nil {
 				return 0, e
 			}
 		}
@@ -305,7 +357,14 @@ func (s CookingService) Pack(id uint, input models.CookingPackingInput) (json.Ra
 		if run.State != "cooked" {
 			return 0, cookingConflict("state_conflict", "Record cooked output before packing")
 		}
-		if e := s.applyPacking(tx, &run, input); e != nil {
+		costs, e := s.costPlan(tx, run, input.Cost, nil, &input, true)
+		if e != nil {
+			return 0, e
+		}
+		if e = costs.record(tx, run, input.OperationID); e != nil {
+			return 0, e
+		}
+		if e := s.applyPacking(tx, &run, input, costs, nil); e != nil {
 			return 0, e
 		}
 		run.Version++
@@ -315,7 +374,7 @@ func (s CookingService) Pack(id uint, input models.CookingPackingInput) (json.Ra
 		return id, nil
 	})
 }
-func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input models.CookingPackingInput) error {
+func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input models.CookingPackingInput, costs *expensePlan, tracked map[string]int) error {
 	lots, available, e := s.bulkSources(tx, *run, input.Sources)
 	if e != nil {
 		return e
@@ -327,6 +386,10 @@ func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input 
 	if preview.TotalPacks == 0 {
 		return cookingError("empty_packing", "lines", "Enter at least one whole package")
 	}
+	if err := s.savePackaging(tx, run.ID, input.OperationID, input); err != nil {
+		return err
+	}
+	links := costs.links(*run, preview)
 	for _, v := range preview.Consumption {
 		needed, _ := stockNumber(v.QuantityG)
 		for _, lot := range lots {
@@ -377,7 +440,11 @@ func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input 
 			if e = tx.Omit("Available").Save(&lot).Error; e != nil {
 				return e
 			}
-			if e = tx.Create(&models.CookingStockAllocation{WorkspaceID: s.WorkspaceID, RunID: run.ID, LotID: lot.ID, Quantity: takeText, Kind: "bulk_use", State: "consumed"}).Error; e != nil {
+			a := models.CookingStockAllocation{WorkspaceID: s.WorkspaceID, RunID: run.ID, LotID: lot.ID, Quantity: takeText, Kind: "bulk_use", State: "consumed"}
+			if e = tx.Create(&a).Error; e != nil {
+				return e
+			}
+			if e = links.consume(tx, lot, a); e != nil {
 				return e
 			}
 			needed.Sub(needed, take)
@@ -396,10 +463,18 @@ func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input 
 		}
 		p := specs[line.ProductID]
 		lot := models.CookingStockLot{WorkspaceID: s.WorkspaceID, RunID: run.ID, Kind: "packaged", ProductID: p.ID, Name: p.Name, Quantity: stockText(big.NewRat(int64(line.Quantity), 1)), Reserved: "0", Unit: "pcs", Composition: p.Components, ConfigurationVersion: p.ConfigurationVersion}
+		if p.CatalogProductID != 0 {
+			lot.ProductID = p.CatalogProductID
+			lot.VariantID = p.ID
+			lot.PhysicalKey = p.PhysicalKey
+		}
 		if e = tx.Create(&lot).Error; e != nil {
 			return e
 		}
-		if e = s.reservePackages(tx, run, lot, lot.Quantity); e != nil {
+		if e = links.store(tx, lot); e != nil {
+			return e
+		}
+		if e = s.reservePackages(tx, run, lot, lot.Quantity, tracked); e != nil {
 			return e
 		}
 	}
@@ -413,6 +488,9 @@ func (s CookingService) Archive(id uint, input models.CookingArchiveInput) (json
 	return s.mutate("archive", input.OperationID, request, func(tx *gorm.DB, state *models.CookingWorkspaceState) (uint, error) {
 		var run models.CookingRun
 		if e := tx.Where("workspace_id = ? AND id = ?", s.WorkspaceID, id).First(&run).Error; e != nil {
+			return 0, e
+		}
+		if e := ensureNoTracking(tx, run); e != nil {
 			return 0, e
 		}
 		if e := versionCooking(run.Version, input.Version); e != nil {
@@ -553,6 +631,21 @@ func (s CookingService) Adjust(input models.CookingAdjustmentInput) (json.RawMes
 			return 0, e
 		}
 		lot.Quantity = text
+		if delta.Sign() < 0 {
+			if _, _, e = takeCost(tx, lot, stockText(absolute), "loss", "adjust/"+input.OperationID, 0, 0, nil); e != nil {
+				return 0, e
+			}
+		} else {
+			var n int64
+			if e = tx.Model(&models.CookingCostEntry{}).Where("workspace_id = ? AND lot_id = ? AND kind = ?", s.WorkspaceID, lot.ID, "origin").Count(&n).Error; e != nil {
+				return 0, e
+			}
+			if n > 0 {
+				if e = tx.Create(&models.CookingCostEntry{WorkspaceID: s.WorkspaceID, Version: 1, LotID: lot.ID, EventKey: "adjust/" + input.OperationID, Kind: "unknown", Quantity: stockText(absolute)}).Error; e != nil {
+					return 0, e
+				}
+			}
+		}
 		if e = tx.Save(&lot).Error; e != nil {
 			return 0, e
 		}

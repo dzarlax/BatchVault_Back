@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -39,18 +40,22 @@ func (p *orderSalePrice) UnmarshalJSON(raw []byte) error {
 }
 
 type orderItemInput struct {
-	ID        uint            `json:"id"`
-	ProductID uint            `json:"product_id"`
-	Quantity  int             `json:"quantity"`
-	Price     *orderSalePrice `json:"price" binding:"required" swaggertype:"number"`
-	CostPrice *float64        `json:"cost_price"`
+	Configuration      *models.OrderConfiguration `json:"configuration,omitempty"`
+	ResetConfiguration bool                       `json:"reset_configuration,omitempty"`
+	QuoteToken         string                     `json:"quote_token,omitempty"`
+	ID                 uint                       `json:"id"`
+	ProductID          uint                       `json:"product_id"`
+	Quantity           int                        `json:"quantity"`
+	Price              *orderSalePrice            `json:"price" binding:"required" swaggertype:"number"`
+	CostPrice          *float64                   `json:"cost_price"`
 }
 type costedOrderInput struct {
-	ClientID uint             `json:"client_id" binding:"required"`
-	Date     time.Time        `json:"date"`
-	Status   string           `json:"status"`
-	Comment  string           `json:"comment"`
-	Items    []orderItemInput `json:"items" binding:"required,min=1"`
+	ExpectedUpdatedAt *time.Time       `json:"expected_updated_at,omitempty"`
+	ClientID          uint             `json:"client_id" binding:"required"`
+	Date              time.Time        `json:"date"`
+	Status            string           `json:"status"`
+	Comment           string           `json:"comment"`
+	Items             []orderItemInput `json:"items" binding:"required,min=1"`
 }
 
 func validOrderInput(input *costedOrderInput, create bool) error {
@@ -150,6 +155,9 @@ func addCostedOrder(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	if !cookingWriteAllowed(c) {
+		return
+	}
 	if err := validOrderInput(&input, true); err != nil {
 		writeCostingError(c, err, "Invalid order")
 		return
@@ -172,13 +180,22 @@ func addCostedOrder(c *gin.Context) {
 		if err != nil {
 			return err
 		}
+		currency, err := referenceCurrency(tx, workspaceID)
+		if err != nil {
+			return err
+		}
 		items := []models.OrderItem{}
 		for _, row := range input.Items {
-			amount, snapshot, err := resolveNewOrderCost(products[row.ProductID], row.CostPrice, false)
+			product, err := quotedProduct(tx, workspaceID, products[row.ProductID], row)
 			if err != nil {
 				return err
 			}
-			items = append(items, models.OrderItem{ProductID: row.ProductID, Quantity: row.Quantity, Price: float64(*row.Price), Cost_price: amount, CostSnapshot: snapshot})
+			amount, snapshot, err := resolveNewOrderCost(product, row.CostPrice, false)
+			if err != nil {
+				return err
+			}
+			freezeReference(currency, snapshot, products[row.ProductID])
+			items = append(items, models.OrderItem{ProductID: row.ProductID, Quantity: row.Quantity, Price: float64(*row.Price), Cost_price: amount, CostSnapshot: snapshot, Configuration: row.Configuration})
 		}
 		if err := tx.Omit("Items", "Client", "User", "Workspace").Create(&order).Error; err != nil {
 			return err
@@ -217,6 +234,9 @@ func updateCostedOrder(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	if !cookingWriteAllowed(c) {
+		return
+	}
 	if err := validOrderInput(&input, false); err != nil {
 		writeCostingError(c, err, "Invalid order")
 		return
@@ -231,6 +251,9 @@ func updateCostedOrder(c *gin.Context) {
 		var order models.Order
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Items").Where("id = ? AND workspace_id = ?", id, workspaceID).First(&order).Error; err != nil {
 			return err
+		}
+		if input.ExpectedUpdatedAt != nil && !input.ExpectedUpdatedAt.Equal(order.UpdatedAt) {
+			return costConflict("order_changed", "This order changed. Review the latest order before saving")
 		}
 		if err := validateOrderClient(tx, input.ClientID, workspaceID, order.ClientID); err != nil {
 			return err
@@ -261,6 +284,9 @@ func updateCostedOrder(c *gin.Context) {
 				available := []*models.OrderItem{}
 				for _, saved := range byProduct[row.ProductID] {
 					if !used[saved.ID] {
+						if saved.Configuration != nil {
+							return costConflict("missing_line_id", "Identify each configured order line by ID")
+						}
 						available = append(available, saved)
 					}
 				}
@@ -287,6 +313,13 @@ func updateCostedOrder(c *gin.Context) {
 				}
 			}
 			candidate.needsCurrent = candidate.saved == nil || candidate.saved.ProductID != row.ProductID
+			changed := row.ResetConfiguration || row.Configuration != nil && (candidate.saved == nil || !reflect.DeepEqual(candidate.saved.Configuration, row.Configuration))
+			if candidate.saved != nil && (changed || candidate.needsCurrent && candidate.saved.Configuration != nil) {
+				if e := allowConfigurationChange(tx, workspaceID, candidate.saved.ID); e != nil {
+					return e
+				}
+			}
+			candidate.needsCurrent = candidate.needsCurrent || changed
 			if candidate.needsCurrent {
 				ids = append(ids, row.ProductID)
 				calculate[row.ProductID] = true
@@ -294,6 +327,10 @@ func updateCostedOrder(c *gin.Context) {
 			pending = append(pending, candidate)
 		}
 		products, err := loadOrderProducts(tx, workspaceID, ids, calculate)
+		if err != nil {
+			return err
+		}
+		currency, err := referenceCurrency(tx, workspaceID)
 		if err != nil {
 			return err
 		}
@@ -306,10 +343,24 @@ func updateCostedOrder(c *gin.Context) {
 				item.ProductID, item.Quantity, item.Price = row.ProductID, row.Quantity, float64(*row.Price)
 			}
 			if candidate.needsCurrent {
-				amount, snapshot, err := resolveNewOrderCost(products[row.ProductID], row.CostPrice, candidate.forceManual)
+				product, err := quotedProduct(tx, workspaceID, products[row.ProductID], row)
 				if err != nil {
 					return err
 				}
+				amount, snapshot, err := resolveNewOrderCost(product, row.CostPrice, candidate.forceManual)
+				if err != nil {
+					return err
+				}
+				freezeReference(currency, snapshot, products[row.ProductID])
+				if candidate.saved != nil && candidate.saved.ProductID == row.ProductID {
+					snapshot.ReferencePrice = nil
+					snapshot.ReferenceCurrency = ""
+					if old := candidate.saved.CostSnapshot; old != nil {
+						snapshot.ReferencePrice = old.ReferencePrice
+						snapshot.ReferenceCurrency = old.ReferenceCurrency
+					}
+				}
+				item.Configuration = row.Configuration
 				item.Cost_price, item.CostSnapshot = amount, snapshot
 			} else {
 				calculated, _ := services.IsCalculatedSnapshot(item.CostSnapshot)
@@ -329,6 +380,13 @@ func updateCostedOrder(c *gin.Context) {
 				}
 			}
 			items = append(items, item)
+		}
+		for _, old := range order.Items {
+			if !used[old.ID] && old.Configuration != nil {
+				if err := allowConfigurationChange(tx, workspaceID, old.ID); err != nil {
+					return err
+				}
+			}
 		}
 		transition = isStatusTransition(order.Status, input.Status)
 		order.ClientID, order.Status, order.Comment = input.ClientID, input.Status, input.Comment

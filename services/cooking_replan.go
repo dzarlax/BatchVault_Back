@@ -18,6 +18,9 @@ func (s CookingService) Replan(id uint, input models.CookingCreateInput) (json.R
 		if e := tx.Where("id = ? AND workspace_id = ?", id, s.WorkspaceID).First(&run).Error; e != nil {
 			return 0, e
 		}
+		if e := ensureNoTracking(tx, run); e != nil {
+			return 0, e
+		}
 		if e := versionCooking(run.Version, input.Version); e != nil {
 			return 0, e
 		}
@@ -30,6 +33,13 @@ func (s CookingService) Replan(id uint, input models.CookingCreateInput) (json.R
 		if e := s.sourceLocks(tx, input.OrderIDs); e != nil {
 			return 0, e
 		}
+		if input.RunID != nil && *input.RunID != id {
+			return 0, cookingError("invalid_run_id", "run_id", "Select the current run")
+		}
+		date, err := cookingDate(input.Date, run.Date)
+		if err != nil {
+			return 0, err
+		}
 		before := input.CookingPlanInput
 		before.RunID = &id
 		quote, e := s.loadPlan(tx, before)
@@ -38,6 +48,9 @@ func (s CookingService) Replan(id uint, input models.CookingCreateInput) (json.R
 		}
 		if quote.SourceSignature != input.SourceSignature {
 			return 0, cookingConflict("stale_source", "The new plan is stale; calculate it again")
+		}
+		if err := requireCookingBases(quote.Plan); err != nil {
+			return 0, err
 		}
 		ack := map[uint]bool{}
 		for _, rid := range input.AcknowledgedRunIDs {
@@ -63,10 +76,14 @@ func (s CookingService) Replan(id uint, input models.CookingCreateInput) (json.R
 		if e != nil {
 			return 0, e
 		}
+		if cookingPreviewSignature(s.WorkspaceID, id, rawInput, current.Plan) != quote.SourceSignature {
+			return 0, cookingConflict("stale_source", "Stock coverage changed; calculate the plan again")
+		}
+		run.Date = date
 		run.PlanInput = rawInput
 		run.Plan = current.Plan
 		run.Preparation = nil
-		run.SourceSignature = current.SourceSignature
+		run.SourceSignature = current.catalogSignature
 		run.State = "draft"
 		run.Version++
 		if strings.TrimSpace(input.Title) != "" {

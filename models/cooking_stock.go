@@ -7,6 +7,8 @@ type CookingWorkspaceState struct {
 	Version     uint `json:"version" gorm:"not null;default:1"`
 }
 type CookingStockLot struct {
+	VariantID            uint               `json:"variant_id,omitempty"`
+	PhysicalKey          string             `json:"physical_key,omitempty"`
 	ID                   uint               `json:"id" gorm:"primaryKey"`
 	WorkspaceID          uint               `json:"-" gorm:"not null;index"`
 	RunID                uint               `json:"run_id" gorm:"not null;index"`
