@@ -6,6 +6,10 @@ import (
 )
 
 type CookingRun struct {
+	PrepackedUnits  map[string]int      `json:"prepacked_units,omitempty" gorm:"-"`
+	HeldBulkG       map[string]string   `json:"held_bulk_g,omitempty" gorm:"-"`
+	OutputSources   map[string]string   `json:"output_sources,omitempty" gorm:"serializer:json;type:jsonb"`
+	RemainderG      map[string]string   `json:"remainder_g,omitempty" gorm:"serializer:json;type:jsonb"`
 	Packaging       *PackagingHistory   `json:"packaging,omitempty" gorm:"-"`
 	ID              uint                `json:"id" gorm:"primaryKey"`
 	WorkspaceID     uint                `json:"-" gorm:"not null;index"`
@@ -106,6 +110,9 @@ type CookingPackingInput struct {
 	ActualUsableG []CookingComponent        `json:"actual_usable_g,omitempty"`
 }
 type CookingResultInput struct {
+	ConfirmedCounts  map[string]int       `json:"confirmed_counts,omitempty"`
+	OutputSources    map[string]string    `json:"output_sources,omitempty"`
+	RemainderG       map[string]string    `json:"remainder_g,omitempty"`
 	ProgressRevision *uint                `json:"progress_revision,omitempty"`
 	Cost             *CookingCostInput    `json:"cost,omitempty"`
 	Version          uint                 `json:"version"`

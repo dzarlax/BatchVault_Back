@@ -119,6 +119,8 @@ func CreateRecipe(c *gin.Context) {
 }
 
 type recipeYieldPatch struct {
+	Signature     string                 `json:"yield_signature"`
+	Source        string                 `json:"yield_source"`
 	PlannedYieldG models.OptionalDecimal `json:"planned_yield_g" swaggertype:"number"`
 }
 
@@ -148,6 +150,17 @@ func UpdateRecipeYield(c *gin.Context) {
 		return
 	}
 	workspaceID := c.MustGet("workspaceID").(uint)
+	if input.Signature != "" || input.Source != "" {
+		if !requireNewCooking(c) || !cookingWriteAllowed(c) {
+			return
+		}
+		if err := cookingService(c).AcceptYield(id, input.Signature, input.Source, input.PlannedYieldG.Value); err != nil {
+			cookingFailure(c, err)
+			return
+		}
+		GetRecipe(c)
+		return
+	}
 	result := database.DB.Model(&models.Recipe{}).Where("id = ? AND workspace_id = ?", id, workspaceID).Update("planned_yield_g", input.PlannedYieldG.Value)
 	if result.Error != nil {
 		c.JSON(500, gin.H{"error": "Failed to update recipe yield"})

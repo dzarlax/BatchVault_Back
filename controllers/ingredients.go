@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"errors"
+	"math"
 	"mobile-backend-go/constants"
 	"mobile-backend-go/database"
 	"mobile-backend-go/models"
@@ -327,6 +328,13 @@ func UpdateWorkspaceIngredient(c *gin.Context) {
 	}
 
 	updates := map[string]interface{}{}
+	if v := requestData.UsableYieldPercent; v != nil {
+		if math.Round(*v*100)/100 != *v {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Usable yield must have at most two decimal places"})
+			return
+		}
+		updates["usable_yield_percent"] = *v
+	}
 	if requestData.Active != nil {
 		updates["active"] = *requestData.Active
 	}

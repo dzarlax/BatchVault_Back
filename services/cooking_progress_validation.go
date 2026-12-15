@@ -63,17 +63,18 @@ func unchangedLoad(before, after models.ProgressLoad) bool {
 	}
 	return after.Ended != nil && before.Ended.Equal(*after.Ended) &&
 		before.Timer.Start.Equal(after.Timer.Start) && before.Timer.Minutes == after.Timer.Minutes &&
-		before.Output != nil && after.Output != nil && equalProgressGrams(*before.Output, *after.Output)
+		((before.Output == nil && after.Output == nil) || (before.Output != nil && after.Output != nil && equalProgressGrams(*before.Output, *after.Output)))
 }
 
 type progressBalance struct {
 	remaining map[uint]*big.Rat
 	output    map[uint]*big.Rat
+	unweighed map[uint]*big.Rat
 	packs     map[uint]int
 }
 
 func progressTotals(run models.CookingRun, journal models.ProgressJournal) (progressBalance, error) {
-	b := progressBalance{map[uint]*big.Rat{}, map[uint]*big.Rat{}, map[uint]int{}}
+	b := progressBalance{map[uint]*big.Rat{}, map[uint]*big.Rat{}, map[uint]*big.Rat{}, map[uint]int{}}
 	if run.State != "prepared" || run.Preparation == nil || run.Version != journal.Version || run.SourceSignature != journal.Signature {
 		return b, cookingConflict("stale_progress", "The cooking run or its plan has changed")
 	}
@@ -104,6 +105,8 @@ func progressTotals(run models.CookingRun, journal models.ProgressJournal) (prog
 				return b, progressInvalid("Output exceeds the load weight")
 			}
 			addRat(b.output, load.Recipe, output)
+		} else if load.Ended != nil && run.Preparation.ByFlavor {
+			addRat(b.unweighed, load.Recipe, amount)
 		}
 	}
 	matched := 0
@@ -113,7 +116,7 @@ func progressTotals(run models.CookingRun, journal models.ProgressJournal) (prog
 			continue
 		}
 		matched++
-		if count < 0 || count > line.Quantity || count > int(^uint(0)>>1)-b.packs[line.ProductID] {
+		if count < 0 || count > line.Quantity-run.PrepackedUnits[fmt.Sprintf("%d-%d", line.OrderID, line.OrderItemID)] || count > int(^uint(0)>>1)-b.packs[line.ProductID] {
 			return b, progressInvalid("Packed count exceeds the ordered quantity")
 		}
 		if count > 0 {
@@ -163,14 +166,19 @@ func validateProgress(run models.CookingRun, next models.ProgressJournal, old *m
 		if (load.Dryer != "large" && load.Dryer != "small") || !validProgressTimer(load.Timer, latest) {
 			return progressInvalid("Invalid dryer or timer")
 		}
-		if (load.Output == nil) != (load.Ended == nil) || (load.Ended != nil && (load.Ended.Before(load.Timer.Start) || load.Ended.After(latest))) {
+		if (load.Output != nil && load.Ended == nil) || (load.Output == nil && load.Ended != nil && !run.Preparation.ByFlavor) || (load.Ended != nil && (load.Ended.Before(load.Timer.Start) || load.Ended.After(latest))) {
 			return progressInvalid("Completed loads require a valid end time and output")
 		}
 	}
 	if old != nil {
 		for _, load := range old.Loads {
 			id, err := uuid.Parse(load.ID)
-			if err != nil || !unchangedLoad(load, seen[id]) {
+			after := seen[id]
+			if run.Preparation.ByFlavor && old.FirstPack == nil && next.FirstPack == nil && load.Ended != nil && load.Output == nil && after.Ended == nil && after.Output == nil && load.Timer.Start.Equal(after.Timer.Start) && load.Timer.Minutes == after.Timer.Minutes {
+				// Undo only a deferred finish. Interval validation below prevents double occupancy.
+				load.Ended = nil
+			}
+			if err != nil || !unchangedLoad(load, after) {
 				return cookingConflict("load_changed", "Existing loads must be preserved")
 			}
 		}
@@ -181,9 +189,9 @@ func validateProgress(run models.CookingRun, next models.ProgressJournal, old *m
 	if (len(b.packs) > 0) != (next.FirstPack != nil) || next.FirstPack != nil && (next.FirstPack.IsZero() || next.FirstPack.After(latest)) {
 		return progressInvalid("First packing time must match the packed counts")
 	}
-	available := make(map[uint]string, len(b.output))
-	for id, amount := range b.output {
-		available[id] = stockText(amount)
+	available, err := b.capacity(run)
+	if err != nil {
+		return err
 	}
 	lines := make([]models.CookingPackingLineInput, 0, len(b.packs))
 	for id, n := range b.packs {
@@ -204,7 +212,7 @@ func validateProgressResults(run models.CookingRun, journal models.ProgressJourn
 		}
 	}
 	for _, load := range journal.Loads {
-		if load.Ended == nil || load.Output == nil {
+		if load.Ended == nil || (load.Output == nil && !run.Preparation.ByFlavor) {
 			return cookingConflict("progress_incomplete", "Finish all dryer loads before recording results")
 		}
 	}
@@ -213,14 +221,14 @@ func validateProgressResults(run models.CookingRun, journal models.ProgressJourn
 		return err
 	}
 	for _, row := range output {
-		if stockText(b.output[row.RecipeID]) != row.QuantityG {
+		if !run.Preparation.ByFlavor && stockText(b.output[row.RecipeID]) != row.QuantityG {
 			return cookingConflict("progress_mismatch", "Output differs from the completed dryer loads")
 		}
 	}
 	packed := map[uint]int{}
 	if input.Packing != nil {
 		for _, line := range input.Packing.Lines {
-			if line.Quantity <= 0 || line.Quantity > b.packs[line.ProductID]-packed[line.ProductID] {
+			if packed[line.ProductID] != 0 || line.Quantity <= 0 || line.Quantity > b.packs[line.ProductID]-packed[line.ProductID] {
 				return cookingConflict("progress_mismatch", "Packing differs from the saved counts")
 			}
 			packed[line.ProductID] += line.Quantity
@@ -228,6 +236,12 @@ func validateProgressResults(run models.CookingRun, journal models.ProgressJourn
 	}
 	if !maps.Equal(b.packs, packed) {
 		return cookingConflict("progress_mismatch", "Packing differs from the saved counts")
+	}
+	if run.Preparation.ByFlavor {
+		return b.checkProvenance(run, input, output)
+	}
+	if input.OutputSources != nil || input.RemainderG != nil {
+		return progressInvalid("Unexpected packing provenance")
 	}
 	return nil
 }

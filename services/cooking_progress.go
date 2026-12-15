@@ -3,6 +3,8 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -175,6 +177,9 @@ func (s CookingService) SaveProgress(id uint, input models.ProgressInput) (json.
 			if p.Revision != 0 {
 				old = &p.Journal
 			}
+			if e = s.packingCoverage(tx, &run); e != nil {
+				return e
+			}
 			if e = validateProgress(run, input.Journal, old, others, time.Now()); e != nil {
 				return e
 			}
@@ -211,7 +216,7 @@ func (s CookingService) closeProgress(tx *gorm.DB, run models.CookingRun, input 
 		return nil, err
 	}
 	if p.Revision == 0 || p.Closed {
-		if input.ProgressRevision != nil {
+		if input.ProgressRevision != nil || input.ConfirmedCounts != nil || input.OutputSources != nil || input.RemainderG != nil {
 			return nil, cookingConflict("stale_progress", "Tracking is not active")
 		}
 		return nil, nil
@@ -224,6 +229,38 @@ func (s CookingService) closeProgress(tx *gorm.DB, run models.CookingRun, input 
 	}
 	if err = s.checkProgressOrders(tx, &run); err != nil {
 		return nil, err
+	}
+	if err = s.packingCoverage(tx, &run); err != nil {
+		return nil, err
+	}
+	if input.ConfirmedCounts != nil && p.Journal.FirstPack != nil {
+		if run.Preparation == nil || !run.Preparation.ByFlavor || !maps.Equal(input.ConfirmedCounts, p.Journal.Counts) {
+			return nil, progressInvalid("Confirmed units differ from the saved draft")
+		}
+	} else if input.ConfirmedCounts != nil {
+		if run.Preparation == nil || !run.Preparation.ByFlavor || len(p.Journal.Counts) != 0 || len(input.ConfirmedCounts) == 0 {
+			return nil, progressInvalid("Confirm only new units when no packing draft exists")
+		}
+		now := time.Now().UTC()
+		p.Journal.FirstPack = &now
+		p.Journal.Counts = input.ConfirmedCounts
+		for _, l := range run.Plan.OrderLines {
+			key := fmt.Sprintf("%d-%d", l.OrderID, l.OrderItemID)
+			if p.Journal.Counts[key] != l.Quantity-run.PrepackedUnits[key] {
+				return nil, progressInvalid("Review missing packs before confirming")
+			}
+		}
+		if err = validateProgress(run, p.Journal, nil, nil, now); err != nil {
+			return nil, err
+		}
+	}
+	if run.Preparation != nil && run.Preparation.ByFlavor && p.Journal.FirstPack != nil && input.ConfirmedCounts == nil {
+		for _, line := range run.Plan.OrderLines {
+			key := fmt.Sprintf("%d-%d", line.OrderID, line.OrderItemID)
+			if p.Journal.Counts[key] < line.Quantity-run.PrepackedUnits[key] {
+				return nil, progressInvalid("Confirm partial packing before posting inventory")
+			}
+		}
 	}
 	if err = validateProgressResults(run, p.Journal, input); err != nil {
 		return nil, err

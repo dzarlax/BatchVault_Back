@@ -463,3 +463,27 @@ func cookingOrderWriteError(tx *gorm.DB, role string, ws, orderID uint) error {
 	}
 	return nil
 }
+
+// GetRecipeYieldSummary reports comparable completed batches for one recipe.
+// @Summary Recipe yield by measurement source
+// @Tags Cooking
+// @Security BearerAuth
+// @Produce json
+// @Param id path int true "Recipe ID"
+// @Success 200 {object} services.RecipeYieldSummary
+// @Router /api/recipes/{id}/yield-summary [get]
+func GetRecipeYieldSummary(c *gin.Context) {
+	if !requireNewCooking(c) {
+		return
+	}
+	id, ok := cookingID(c)
+	if !ok {
+		return
+	}
+	summary, err := cookingService(c).RecipeYield(id)
+	if err != nil {
+		cookingFailure(c, err)
+		return
+	}
+	c.JSON(200, summary)
+}

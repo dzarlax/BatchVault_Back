@@ -235,13 +235,20 @@ func (p *expensePlan) food(tx *gorm.DB, run models.CookingRun, output []models.C
 		weights[id] = expense(f.ActualMeatG)
 		amounts[id] = ratN(0)
 		var c models.CostSlice
-		if !in.Confirmed || p.defaultPower {
+		if !in.Confirmed || p.defaultPower || run.OutputSources[fmt.Sprint(id)] == "packed" {
 			p.addRate(&c)
 		}
+		var gross *big.Rat
+		var estimated bool
 		rows := []models.CookingIngredientAmount{}
 		for _, base := range f.RecipeSnapshot.Ingredients {
 			if base.RecipeIngredientID == f.RecipeSnapshot.BaseRecipeIngredientID {
-				base.Quantity = f.ActualMeatG
+				gross, estimated = purchaseCostWeight(run, base.IngredientID, weights[id])
+				quantity, err := cookingString(gross)
+				if err != nil {
+					return err
+				}
+				base.Quantity = quantity
 				base.Unit = "g"
 				rows = append(rows, base)
 				break
@@ -257,14 +264,21 @@ func (p *expensePlan) food(tx *gorm.DB, run models.CookingRun, output []models.C
 			o := overrides[key]
 			delete(overrides, key)
 			if o.Quantity != nil {
-				if i == 0 {
-					// Quantity overrides correct the cost basis only. Preparation stays immutable.
+				if i == 0 && !run.Preparation.ByFlavor {
+					// Legacy overrides also supplied the processed weight for overhead.
+					// Per-flavor measurements already record the actual net weight.
 					weights[id] = expense(*o.Quantity)
 				}
 				v.Quantity = *o.Quantity
 			}
 			u, factor, _ := normalizedUnit(row.Unit)
 			q := expense(v.Quantity)
+			if i == 0 && gross != nil && o.Quantity == nil {
+				q = gross
+				if estimated && o.Amount == nil {
+					p.addRate(&c)
+				}
+			}
 			var n *big.Rat
 			if o.Amount != nil {
 				n = expense(*o.Amount)
@@ -495,6 +509,9 @@ func (s CookingService) CostPreview(id uint, req models.CostPreviewRequest) (v m
 		var run models.CookingRun
 		if e := tx.Where("workspace_id = ? AND id = ?", s.WorkspaceID, id).First(&run).Error; e != nil {
 			return e
+		}
+		if run.State == "prepared" {
+			run.OutputSources = req.OutputSources
 		}
 		pack := req.Packing
 		if len(req.Lines) > 0 {

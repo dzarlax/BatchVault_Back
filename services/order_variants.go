@@ -72,6 +72,10 @@ func variantWeights(p models.Product, c *models.OrderConfiguration, recipes map[
 }
 
 func shoppingList(flavors []models.CookingFlavorPlan) ([]models.ShoppingItem, error) {
+	return shoppingListWithYield(flavors, nil)
+}
+
+func shoppingListWithYield(flavors []models.CookingFlavorPlan, yields map[uint]float64) ([]models.ShoppingItem, error) {
 	names := map[uint]string{}
 	totals := map[uint]*big.Rat{}
 	for _, f := range flavors {
@@ -103,7 +107,12 @@ func shoppingList(flavors []models.CookingFlavorPlan) ([]models.ShoppingItem, er
 		if e != nil {
 			return nil, e
 		}
-		result = append(result, models.ShoppingItem{IngredientID: id, Name: names[id], QuantityG: g})
+		percent := yieldPercent(yields, id)
+		gross, e := cookingString(purchaseWeight(n, percent))
+		if e != nil {
+			return nil, e
+		}
+		result = append(result, models.ShoppingItem{IngredientID: id, Name: names[id], QuantityG: g, PurchaseG: gross, UsableYieldPercent: percent})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].IngredientID < result[j].IngredientID })
 	return result, nil

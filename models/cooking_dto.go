@@ -66,11 +66,12 @@ type CookingFlavorPlan struct {
 }
 
 type CookingPlan struct {
-	ShoppingList []ShoppingItem           `json:"shopping_list,omitempty"`
-	Flavors      []CookingFlavorPlan      `json:"flavors"`
-	Products     []CookingProductSnapshot `json:"products"`
-	OrderLines   []CookingOrderLine       `json:"order_lines"`
-	Issues       []CookingIssue           `json:"issues"`
+	UsableYieldByIngredient map[uint]float64         `json:"usable_yield_by_ingredient,omitempty"`
+	ShoppingList            []ShoppingItem           `json:"shopping_list,omitempty"`
+	Flavors                 []CookingFlavorPlan      `json:"flavors"`
+	Products                []CookingProductSnapshot `json:"products"`
+	OrderLines              []CookingOrderLine       `json:"order_lines"`
+	Issues                  []CookingIssue           `json:"issues"`
 }
 
 type CookingPreparationFlavorInput struct {
@@ -80,15 +81,17 @@ type CookingPreparationFlavorInput struct {
 }
 
 type CookingPreparationInput struct {
-	TrackProgress   bool                            `json:"track_progress,omitempty"`
-	Cost            *CookingCostInput               `json:"cost,omitempty"`
-	RunID           *uint                           `json:"run_id,omitempty"`
-	RecipeID        *uint                           `json:"recipe_id,omitempty"`
-	PreparedMeatG   string                          `json:"prepared_meat_g"`
-	Flavors         []CookingPreparationFlavorInput `json:"flavors"`
-	SourceSignature string                          `json:"source_signature,omitempty"`
-	Version         uint                            `json:"version,omitempty"`
-	OperationID     string                          `json:"operation_id,omitempty"`
+	ByFlavor               bool                            `json:"by_flavor,omitempty"`
+	PurchasedGByIngredient PurchaseWeights                 `json:"purchased_g_by_ingredient,omitempty"`
+	TrackProgress          bool                            `json:"track_progress,omitempty"`
+	Cost                   *CookingCostInput               `json:"cost,omitempty"`
+	RunID                  *uint                           `json:"run_id,omitempty"`
+	RecipeID               *uint                           `json:"recipe_id,omitempty"`
+	PreparedMeatG          string                          `json:"prepared_meat_g"`
+	Flavors                []CookingPreparationFlavorInput `json:"flavors"`
+	SourceSignature        string                          `json:"source_signature,omitempty"`
+	Version                uint                            `json:"version,omitempty"`
+	OperationID            string                          `json:"operation_id,omitempty"`
 }
 
 type CookingPreparedFlavor struct {
@@ -101,12 +104,16 @@ type CookingPreparedFlavor struct {
 }
 
 type CookingPreparation struct {
-	CostPreview      *CookingCostPreview       `json:"cost_preview,omitempty"`
-	PreparedMeatG    string                    `json:"prepared_meat_g"`
-	AllocatedMeatG   string                    `json:"allocated_meat_g"`
-	UnallocatedMeatG string                    `json:"unallocated_meat_g"`
-	Flavors          []CookingPreparedFlavor   `json:"flavors"`
-	IngredientsTotal []CookingIngredientAmount `json:"ingredients_total"`
+	ByFlavor                       bool                      `json:"by_flavor,omitempty"`
+	PurchasedGByIngredient         map[string]string         `json:"purchased_g_by_ingredient,omitempty"`
+	EstimatedPurchaseGByIngredient map[string]string         `json:"estimated_purchase_g_by_ingredient,omitempty"`
+	CleanGByIngredient             map[string]string         `json:"clean_g_by_ingredient,omitempty"`
+	CostPreview                    *CookingCostPreview       `json:"cost_preview,omitempty"`
+	PreparedMeatG                  string                    `json:"prepared_meat_g"`
+	AllocatedMeatG                 string                    `json:"allocated_meat_g"`
+	UnallocatedMeatG               string                    `json:"unallocated_meat_g"`
+	Flavors                        []CookingPreparedFlavor   `json:"flavors"`
+	IngredientsTotal               []CookingIngredientAmount `json:"ingredients_total"`
 }
 
 type CookingPackingLineInput struct {

@@ -160,7 +160,11 @@ func (s CookingService) bulkSources(tx *gorm.DB, run models.CookingRun, sources 
 			return nil, nil, e
 		}
 		if own[lot.ID] != nil {
-			n.Add(n, own[lot.ID])
+			if run.Preparation != nil && run.Preparation.ByFlavor && len(sources) == 0 {
+				n.Set(own[lot.ID])
+			} else {
+				n.Add(n, own[lot.ID])
+			}
 		}
 		if len(sources) > 0 {
 			want, _ := stockNumber(requested[lot.ID])
@@ -289,6 +293,7 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 		if input.Packing != nil && input.Packing.Cost != nil {
 			return 0, expenseError()
 		}
+		run.OutputSources = input.OutputSources
 		costs, e := s.costPlan(tx, run, input.Cost, input.ActualUsableG, input.Packing, true)
 		if e != nil {
 			return 0, e
@@ -318,6 +323,7 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 			}
 		}
 		run.ActualOutput = output
+		run.RemainderG = input.RemainderG
 		run.State = "cooked"
 		run.Version++
 		if e = tx.Omit("Events", "Lots").Save(&run).Error; e != nil {

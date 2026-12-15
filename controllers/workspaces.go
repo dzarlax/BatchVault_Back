@@ -18,6 +18,7 @@ import (
 
 // WorkspaceResponse represents a workspace available to the authenticated user.
 type WorkspaceCapabilities struct {
+	CookingYield          bool `json:"cooking_yield_v1,omitempty"`
 	CookingProgress       bool `json:"cooking_progress_v1,omitempty"`
 	CookingProgressStarts bool `json:"cooking_progress_starts"`
 	ProductionProfit      bool `json:"production_profit_v1,omitempty"`
@@ -29,7 +30,7 @@ func productTypesEnabled() bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv("PRODUCT_TYPES_V1_ENABLED")), "false")
 }
 func workspaceCapabilities() WorkspaceCapabilities {
-	return WorkspaceCapabilities{CookingProgress: CookingEnabled(), CookingProgressStarts: services.ProgressEnabled(), ProductionProfit: services.ProductionProfitEnabled(), ProductTypesV1: productTypesEnabled(), CookingV1: CookingEnabled()}
+	return WorkspaceCapabilities{CookingYield: CookingEnabled(), CookingProgress: CookingEnabled(), CookingProgressStarts: services.ProgressEnabled(), ProductionProfit: services.ProductionProfitEnabled(), ProductTypesV1: productTypesEnabled(), CookingV1: CookingEnabled()}
 }
 
 type WorkspaceResponse struct {
