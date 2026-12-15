@@ -544,7 +544,11 @@ func (s CookingService) loadPlan(tx *gorm.DB, input models.CookingPlanInput) (co
 		}
 		f.TargetFinishedG = stockText(n)
 	}
-	out.Plan.ShoppingList, e = shoppingList(out.Plan.Flavors)
+	out.Plan.UsableYieldByIngredient, e = loadUsableYields(tx, s.WorkspaceID, out.Plan.Flavors)
+	if e != nil {
+		return out, e
+	}
+	out.Plan.ShoppingList, e = shoppingListWithYield(out.Plan.Flavors, out.Plan.UsableYieldByIngredient)
 	if e != nil {
 		return out, e
 	}

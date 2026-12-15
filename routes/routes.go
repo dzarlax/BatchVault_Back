@@ -61,6 +61,7 @@ func SetupRoutes(router *gin.Engine) {
 
 		// Recipe routes
 		protectedRoutes.GET("/recipes", controllers.GetRecipes)
+		protectedRoutes.GET("/recipes/:id/yield-summary", controllers.GetRecipeYieldSummary)
 		protectedRoutes.GET("/recipes/:id", controllers.GetRecipe)
 		protectedRoutes.POST("/recipes", controllers.CreateRecipe)
 		protectedRoutes.PATCH("/recipes/:id", controllers.UpdateRecipeYield)

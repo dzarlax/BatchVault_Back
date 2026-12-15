@@ -470,10 +470,7 @@ func scaledIngredientAggregates(recipe models.CookingRecipeSnapshot, baseID uint
 }
 
 func CalculateCookingPreparation(plan models.CookingPlan, input models.CookingPreparationInput) (models.CookingPreparation, error) {
-	prepared, err := cookingRat(input.PreparedMeatG, "prepared_meat_g", true)
-	if err != nil {
-		return models.CookingPreparation{}, err
-	}
+	netByIngredient := map[uint]*big.Rat{}
 	byID := map[uint]models.CookingFlavorPlan{}
 	for _, f := range plan.Flavors {
 		byID[f.RecipeID] = f
@@ -564,10 +561,26 @@ func CalculateCookingPreparation(plan models.CookingPlan, input models.CookingPr
 				totals[key] = &ingredientAggregate{id: baseRow.IngredientID, name: baseRow.Name, unit: "g", typ: baseRow.Type, quantity: new(big.Rat)}
 			}
 			totals[key].quantity.Add(totals[key].quantity, meat)
+			addRat(netByIngredient, baseRow.IngredientID, meat)
 		}
 	}
 	if len(seenFlavors) != len(byID) {
 		return out, cookingError("missing_flavor", "flavors", "Enter the actual main ingredient amount, including zero, for each flavor")
+	}
+	out.ByFlavor = input.ByFlavor || input.PreparedMeatG == ""
+	prepared := allocated
+	var err error
+	if input.PreparedMeatG != "" {
+		prepared, err = cookingRat(input.PreparedMeatG, "prepared_meat_g", true)
+		if err != nil {
+			return out, err
+		}
+		if allocated.Cmp(prepared) != 0 && (input.ByFlavor || len(input.PurchasedGByIngredient) > 0) {
+			return out, cookingError("prepared_meat_mismatch", "prepared_meat_g", "Total must match the sum of flavor weights")
+		}
+	}
+	if err = savePurchaseWeights(&out, plan, netByIngredient, input.PurchasedGByIngredient); err != nil {
+		return out, err
 	}
 	if allocated.Cmp(prepared) > 0 {
 		return out, cookingError("prepared_meat_exceeded", "flavors.actual_meat_g", "Flavor allocations cannot exceed the prepared main ingredient")

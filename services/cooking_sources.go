@@ -8,6 +8,9 @@ import (
 
 // refreshPlanUses exposes only remaining holds, never already-issued packages as reusable sources.
 func (s CookingService) refreshPlanUses(tx *gorm.DB, run *models.CookingRun) error {
+	if err := s.packingCoverage(tx, run); err != nil {
+		return err
+	}
 	ids := []uint{}
 	for _, use := range run.PlanInput.StockUses {
 		ids = append(ids, use.LotID)

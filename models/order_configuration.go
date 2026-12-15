@@ -12,7 +12,9 @@ type OrderConfiguration struct {
 	Note     string         `json:"note"`
 }
 type ShoppingItem struct {
-	IngredientID uint   `json:"ingredient_id"`
-	Name         string `json:"name"`
-	QuantityG    string `json:"quantity_g"`
+	UsableYieldPercent float64 `json:"usable_yield_percent,omitempty"`
+	PurchaseG          string  `json:"purchase_g,omitempty"`
+	IngredientID       uint    `json:"ingredient_id"`
+	Name               string  `json:"name"`
+	QuantityG          string  `json:"quantity_g"`
 }

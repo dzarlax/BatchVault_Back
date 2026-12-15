@@ -1513,3 +1513,33 @@ Set track_progress=true on preparation to create revision 1 atomically.
 For tracked results send progress_revision and matching output and packing
 totals. Successful results close tracking in the same transaction. Closed
 journals are read-only. See [cooking history](docs/cooking-v1.md).
+
+## Cooking weights and recipe yield
+
+The workspace capability `cooking_yield_v1` follows the cooking flag.
+PATCH `/api/workspace-ingredients/:id` accepts numeric `usable_yield_percent`
+from 0.01 to 100 at two decimal places. Default 100. Plans retain the percentage
+used at creation. Shopping rows expose net `quantity_g` and gross `purchase_g`.
+
+POST `/api/cooking/preparation-preview` and PUT `/api/cooking-runs/:id/preparation`
+accept `by_flavor: true` and decimal strings in `flavors[].actual_meat_g`.
+The server sums clean weights before marinade. An optional `prepared_meat_g`
+must match. Optional `purchased_g_by_ingredient` maps ingredient IDs to decimal
+gram strings for this run. Omit unknown measurements. The response separates
+`clean_g_by_ingredient`, measured purchases and `estimated_purchase_g_by_ingredient`.
+Gross costs use net shares. Energy and marinade use clean weight.
+
+For tracked per-flavor runs a finished load may omit output until packing.
+POST `/api/cooking-runs/:id/results` validates actual usable grams against
+packing, reserved stock and `remainder_g`. Both remainder and `output_sources`
+are keyed by recipe ID. Sources are `measured` or `packed`. Send the same
+sources to cost preview. Packing-derived output is rate-based. Explicit zero
+remainder differs from missing data. `confirmed_counts` maps order-item keys
+to integer counts when confirming a proposal or a partial draft.
+
+GET `/api/recipes/:id/yield-summary` returns comparable completed batches by
+source, total clean and finished grams and the current recipe reference mass.
+After five samples a positive changed weighted output can be adopted through
+PATCH `/api/recipes/:id` with numeric `planned_yield_g`, `yield_source` and
+`yield_signature` from the summary. Stale recommendations return 409.
+Previously saved batches retain their snapshots.

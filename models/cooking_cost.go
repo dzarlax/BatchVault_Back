@@ -77,6 +77,7 @@ type CookingCostPreview struct {
 }
 
 type CostPreviewRequest struct {
+	OutputSources map[string]string `json:"output_sources,omitempty"`
 	CookingPackingInput
 	Packing *CookingPackingInput `json:"packing,omitempty"`
 }
