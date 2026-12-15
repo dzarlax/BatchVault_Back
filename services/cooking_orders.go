@@ -55,7 +55,7 @@ func SyncCookingOrder(tx *gorm.DB, ws, userID, orderID uint, status string, dele
 			return err
 		}
 		current, exists := byID[a.OrderItemID]
-		if !exists || current.ProductID != originalLot.ProductID {
+		if !exists || !itemMatchesLot(current, originalLot) {
 			continue
 		}
 		if consumed[a.OrderItemID] == nil {
@@ -90,7 +90,7 @@ func SyncCookingOrder(tx *gorm.DB, ws, userID, orderID uint, status string, dele
 		}
 		item, ok := byID[a.OrderItemID]
 		keep := new(big.Rat)
-		if ok && !deleted && status != "canceled" && item.ProductID == lot.ProductID {
+		if ok && !deleted && status != "canceled" && itemMatchesLot(item, lot) {
 			keep.Set(n)
 			if keep.Cmp(budget[item.ID]) > 0 {
 				keep.Set(budget[item.ID])
@@ -122,6 +122,9 @@ func SyncCookingOrder(tx *gorm.DB, ws, userID, orderID uint, status string, dele
 			}
 			a.Quantity = stockText(keep)
 			a.State = "consumed"
+			if _, _, e = takeCost(tx, lot, a.Quantity, "issue", fmt.Sprint("issue/", a.ID), a.ID, orderID, nil); e != nil {
+				return e
+			}
 			if e = tx.Save(&a).Error; e != nil {
 				return e
 			}

@@ -1346,3 +1346,170 @@ Example quote for four kilograms from a five-kilogram line
   and rescan on 410 expired. Handle 422 for invalid_receipt or invalid_selection,
   429 for throttling, 503 for disabled/unavailable, and 401/403 for access
   changes. Journal-only or unreconciled layouts require manual price entry.
+
+## Cooking stock selection
+
+`POST /api/cooking/plan-preview` returns an optional `stock_options` array.
+For example, `[{"lot_id":7,"max_quantity":"1.000"}]` permits up to one unit
+of lot 7. Resolve its name and unit from `stock.lots`. Select a package with
+`"stock_uses":[{"lot_id":7,"quantity":"1"}]` and preview again before saving.
+Send an empty list to remove all selected sources when replanning.
+See [Cooking v1](docs/cooking-v1.md) for matching rules, reason codes,
+reservation semantics and concurrency checks.
+
+## Actual packaging use
+
+The catalog and cooking endpoints require the selected workspace and existing
+authentication. The catalog requires cooking to be enabled. Viewers can read
+the catalog and preview a packing. They cannot change defaults, prices or stock.
+
+| Method | Path | Request or result |
+|---|---|---|
+| GET | `/api/packaging` | Workspace currency, active materials and per-product defaults |
+| POST | `/api/packaging/materials` | Create with `name`, `currency`, nullable decimal-string `unit_cost` and `archived: false` |
+| PUT | `/api/packaging/materials/:id` | Replace the same fields. Archiving removes links to this material from future defaults |
+| PUT | `/api/packaging/defaults/:id` | Replace all rows for the product ID. An empty array clears defaults |
+
+One unit of the example product uses five halves of a large bag.
+
+```json
+{"rows":[{"material_id":7,"half":true,"count":5}]}
+```
+
+Omit `packaging` on the first `POST /api/cooking-runs/:id/packing-preview`
+to suggest counts from the catalog. To change the suggestion, preview again
+with actual counts for the whole operation. Include each positive product
+in the usage rows or explicitly in `unrecorded`. A piece can be filled or
+spoiled. Use a separate row for each material and piece size per product.
+
+```json
+{
+  "lines":[{"product_id":18,"quantity":1}],
+  "packaging":{
+    "rows":[{"product_id":18,"material_id":7,"half":true,"filled":5,"spoiled":1}],
+    "unrecorded":[]
+  }
+}
+```
+
+For this example, a whole bag price of 12 RSD gives three bag equivalents
+and an expense of 36 RSD. Return the confirmed rows, unrecorded IDs and
+the opaque `packaging.quote` in `results.packing.packaging` or the top-level
+`packaging` field of a subsequent `packings` request. The ordinary cooking
+operation ID, run version and stock version are still required. A stale
+price or invalidated material returns 409. Refresh the catalog and preview
+before confirming. Omission on a legacy save records no packaging expense.
+
+Run detail includes `packaging.sessions` linked to cooking operation IDs,
+`filled`, `spoiled`, `complete` and `totals` keyed by currency. Totals cover
+complete sessions only. Never present partial totals as a complete run cost.
+See [cooking history](docs/cooking-v1.md) for accounting rules.
+
+## Production profit v1 (local stage 3.4)
+
+Only when workspace capabilities.production_profit_v1 is true (COOKING_ENABLED and PRODUCTION_PROFIT_ENABLED both true). URLs below follow /api. All amounts, rates, quantities and minutes are decimal strings. Missing optional inputs are omitted or null, never blank or coerced to zero. IDs and counts are numbers. Existing cooking errors and operation replay apply. Viewers cannot edit. No changes to the legacy profit endpoint.
+
+* GET /cooking/cost-settings and PUT same body and response: {currency:string, hourly_rate?:string, energy?:string, kwh?:string, tariff?:string}. PUT replaces settings. Choose either flat energy or kwh and tariff. Incomplete settings allowed.
+* POST /cooking-runs/:id/cost-preview body is the planned results or subsequent packings payload with optional top-level cost object and no operation_id required. Results use actual_usable_g and optional nested packing as usual, subsequent packing uses lines and packaging at top level. For ingredient suggestions before output weights are entered, POST {}. No cost inside nested packing. Cost object: {quote?:string, hourly_rate?:string, energy?:string, kwh?:string, tariff?:string, production_minutes?:string, packing_minutes?:string, product_minutes?:{[product_id]:string}, confirmed?:boolean, overrides?:[{key:string,amount?:string,quantity?:string}]}. A direct amount is the entire ingredient line, quantity in the suggested unit. Explicit product_minutes must cover all packed products and sum to packing_minutes. Otherwise allocate by filled pieces. Energy overrides replace workspace defaults. confirmed=true attests to actual ingredient quantities, source prices, minutes and measured energy after user review. Default energy without an explicit operation override remains rate-based.
+* Response {currency,quote,coverage,ingredients:[{key,recipe_id,ingredient_id,name,unit,quantity,amount:string|null,price_id?:number,date?:string}],energy:string|null,production_labor:string|null,packing_labor:string|null,flavors:[{recipe_id,cost:string|null,per_100g:string|null}],products:[{product_id,packaging:string|null,packing_labor:string|null}],issues:string[]}. Cost per flavour includes production only. Product rows describe additional packing expenses. Preview again when inputs or packaging change. On save via existing results or packings send same top-level cost object including returned quote. Review updated quote explicitly after 409. Old requests without cost are accepted as incomplete.
+* GET /orders/:id/profit returns {order_id,currency,coverage,earned:boolean,revenue,estimate,estimated_profit,discount:string|null,known_cost,cost:string|null,profit:string|null,before_labor:string|null,margin_percent:string|null,variance:string|null,ingredients,energy,production_labor,packaging,packing_labor,issues:string[],uncovered_units:number}. Coverage is measured, rate_based or incomplete. Breakdown is known amounts only. Variance is profit minus estimated_profit. A negative discount is a premium. Preview until finished, earned only when finished and complete.
+* GET /dashboard/production-profit returns {currency,measured,rate_based,incomplete,combined,losses:string,unknown_losses:number,unmatched_issues:number}. Each bucket {count:number,revenue:string,cost:string|null,profit:string|null,before_labor:string|null}. Finished orders only. Combined includes measured and rate_based. Losses stay separate. Issue codes: missing_price, missing_energy, missing_time, missing_packaging, missing_source, uncovered_units, unmatched_issue, currency_mismatch. Unknown issues should retain a generic localized fallback.
+
+Shared synthetic acceptance fixture (RSD). Output 900 g at 3 per gram. Order A revenue 2100, estimate 1650, estimated_profit 450, discount 300, ingredients 1320, energy 80, production_labor 400, packaging 60, packing_labor 60, cost 1920, profit 180, before_labor 640, variance -270. Order B revenue 1000, cost 830, profit 170. Combined revenue 3100, cost 2750, profit 350, before_labor 1026.67. Remaining 50 g carry 150. Use decimal strings. Round individual components by largest remainder.
+
+### Energy and preparation details
+
+Workspace settings optionally accept `devices` as an array of objects with
+a nonblank name, positive integer count, positive watts and nonnegative
+hours. Watts and hours are decimal strings. In device mode omit energy and
+kwh on PUT. The response includes equipment and the estimated total kWh,
+calculated as the sum of count × watts × hours divided by 1,000 and rounded
+to four decimal places. A tariff is required to price that consumption.
+Defaults are rate-based. To confirm measured usage supply an explicit
+operation reading or amount. Editing defaults never rewrites a prior issue.
+
+Run-scoped preparation preview accepts an optional cost input and returns
+`cost_preview`. The preparation save accepts its reviewed quote as a draft.
+An output requires a fresh review. Price suggestions use the run calendar
+date, latest compatible purchase, creation time and ID as tie-breakers.
+Overrides correct the cost basis without rewriting physical preparation.
+New lines freeze the catalog reference in their cost snapshot when the
+capability is enabled. Missing historical references leave discount null.
+
+## Order workflow 3.5
+
+All operations use the JWT workspace context. A sale price is the agreed
+amount per sale unit. The server freezes the list price in the cost snapshot
+and exposes it as optional `items[].reference_price`. Missing historical
+references stay unknown. A zero sale is valid. Discount equals the sum of
+(reference price minus sale price) times quantity. A negative discount is a
+premium. Production profit uses the agreed revenue directly.
+
+### POST /api/orders/line-preview
+
+Submit `product_id` alone for the default portions, or include a proposed
+per-unit configuration. Example for a 1 kg single-recipe product:
+
+```json
+{
+  "product_id": 101,
+  "configuration": {
+    "version": 1,
+    "portions": [{"recipe_id": 1, "grams": "200", "count": 5}],
+    "note": "Pack separately"
+  }
+}
+```
+
+The response contains `configuration` with server-resolved recipe names,
+numeric `reference_price` and `cost_price`, and an opaque `quote_token`.
+The token is a stale-data check. The server independently validates the
+request in the write transaction. Submit the reviewed configuration and
+token on the order item. A default reset requires an existing item ID,
+`reset_configuration: true`, no configuration and the default preview token.
+Omission keeps an existing same-product configuration. A PUT may include
+`expected_updated_at` from the loaded order for optimistic concurrency.
+A stale order, stale quote, missing configured item identity or active
+reservation conflict returns 409. Refresh and review before resubmission.
+Invalid weights, foreign recipes and unsupported configurations return 400.
+
+### Planning and profit
+
+Confirm ready selections with `include_ready: true` on plan preview and
+creation or replan. The optional `plan.shopping_list` contains ingredient_id,
+name and quantity_g after stock. Check flavour issues for incomplete yields.
+Use the opaque numeric `plan.products[].id` as product_id in all packing,
+material and minute allocations. For custom variants, catalog_product_id
+identifies the underlying product. Per-customer notes live on order_lines.
+Stock lots retain the catalogue product_id and expose variant_id for variants.
+Each production report bucket returns order_ids for drill-down. Combined
+includes measured and rate-based orders. Incomplete results stay separate.
+
+## Cooking progress
+
+The workspace capability `cooking_progress_v1` advertises synchronization.
+When `cooking_progress_starts` is false, existing journals can still be read,
+edited and closed. Viewers can read only. Use the same bearer and workspace
+headers as for the cooking run.
+
+* GET /api/cooking-progress returns `{"items":[...]}` with active snapshots.
+* GET /api/cooking-runs/:id/progress returns `{"revision":0}` before tracking.
+  Otherwise it returns run_id, revision, updated_at, closed and journal.
+* PUT /api/cooking-runs/:id/progress takes operation_id (UUID),
+  expected_revision (integer starting at zero) and journal (complete snapshot).
+  Success returns the saved snapshot. Retry the same request after a timeout.
+  A replay returns its original acknowledgment. Fetch current progress after
+  draining pending writes. On 409 keep both versions and review the conflict.
+
+The journal contains the prepared run's version and signature, marinade timers
+keyed by recipe ID, loads, counts keyed by orderID-itemID, optional firstPack
+and released. Each timer has an RFC 3339 start timestamp and integer minutes.
+Each load has id (UUID), recipe (ID), grams (decimal string), dryer (large or
+small), timer and optionally both ended (timestamp) and output (decimal grams,
+including zero). Use UTC and millisecond precision. Sending released=true
+closes tracking and preserves the last acknowledged data for manual review.
+
+Set track_progress=true on preparation to create revision 1 atomically.
+For tracked results send progress_revision and matching output and packing
+totals. Successful results close tracking in the same transaction. Closed
+journals are read-only. See [cooking history](docs/cooking-v1.md).

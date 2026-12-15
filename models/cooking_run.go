@@ -6,6 +6,7 @@ import (
 )
 
 type CookingRun struct {
+	Packaging       *PackagingHistory   `json:"packaging,omitempty" gorm:"-"`
 	ID              uint                `json:"id" gorm:"primaryKey"`
 	WorkspaceID     uint                `json:"-" gorm:"not null;index"`
 	UserID          uint                `json:"-" gorm:"not null"`
@@ -55,6 +56,7 @@ type CookingEvent struct {
 	Result      json.RawMessage `json:"-" gorm:"type:jsonb"`
 }
 type CookingPlanInput struct {
+	IncludeReady       bool                `json:"include_ready,omitempty"`
 	RunID              *uint               `json:"run_id,omitempty"`
 	OrderIDs           []uint              `json:"order_ids"`
 	Extras             []CookingExtraInput `json:"extras"`
@@ -66,12 +68,19 @@ type CookingStockUse struct {
 	LotID    uint   `json:"lot_id"`
 	Quantity string `json:"quantity"`
 }
+type CookingStockOption struct {
+	LotID       uint   `json:"lot_id"`
+	MaxQuantity string `json:"max_quantity"`
+	Reason      string `json:"reason,omitempty"`
+}
+
 type CookingPlanPreview struct {
-	Plan            CookingPlan        `json:"plan"`
-	SourceSignature string             `json:"source_signature"`
-	StockVersion    uint               `json:"stock_version"`
-	ActiveRuns      []CookingActiveRun `json:"active_runs"`
-	Stock           CookingStock       `json:"stock"`
+	StockOptions    []CookingStockOption `json:"stock_options"`
+	Plan            CookingPlan          `json:"plan"`
+	SourceSignature string               `json:"source_signature"`
+	StockVersion    uint                 `json:"stock_version"`
+	ActiveRuns      []CookingActiveRun   `json:"active_runs"`
+	Stock           CookingStock         `json:"stock"`
 }
 type CookingActiveRun struct {
 	ID    uint   `json:"id"`
@@ -87,6 +96,8 @@ type CookingCreateInput struct {
 	OperationID     string `json:"operation_id"`
 }
 type CookingPackingInput struct {
+	Cost          *CookingCostInput         `json:"cost,omitempty"`
+	Packaging     *PackagingInput           `json:"packaging,omitempty"`
 	Version       uint                      `json:"version"`
 	StockVersion  uint                      `json:"stock_version"`
 	OperationID   string                    `json:"operation_id"`
@@ -95,11 +106,13 @@ type CookingPackingInput struct {
 	ActualUsableG []CookingComponent        `json:"actual_usable_g,omitempty"`
 }
 type CookingResultInput struct {
-	Version       uint                 `json:"version"`
-	StockVersion  uint                 `json:"stock_version"`
-	OperationID   string               `json:"operation_id"`
-	ActualUsableG []CookingComponent   `json:"actual_usable_g"`
-	Packing       *CookingPackingInput `json:"packing,omitempty"`
+	ProgressRevision *uint                `json:"progress_revision,omitempty"`
+	Cost             *CookingCostInput    `json:"cost,omitempty"`
+	Version          uint                 `json:"version"`
+	StockVersion     uint                 `json:"stock_version"`
+	OperationID      string               `json:"operation_id"`
+	ActualUsableG    []CookingComponent   `json:"actual_usable_g"`
+	Packing          *CookingPackingInput `json:"packing,omitempty"`
 }
 type CookingArchiveInput struct {
 	Version     uint   `json:"version"`

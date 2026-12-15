@@ -134,6 +134,9 @@ func UpdateOrder(c *gin.Context) {
 // @Failure 500 {object} map[string]string "Internal Server Error"
 // @Router /api/orders/{id}/status [put]
 func UpdateOrderStatus(c *gin.Context) {
+	if !cookingWriteAllowed(c) {
+		return
+	}
 	workspaceID := c.MustGet("workspaceID").(uint)
 	orderID, err := strconv.Atoi(c.Param("id"))
 	if err != nil {

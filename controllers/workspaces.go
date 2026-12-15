@@ -8,6 +8,7 @@ import (
 	"mobile-backend-go/currencycatalog"
 	"mobile-backend-go/database"
 	"mobile-backend-go/models"
+	"mobile-backend-go/services"
 	"net/http"
 	"os"
 	"strings"
@@ -17,15 +18,18 @@ import (
 
 // WorkspaceResponse represents a workspace available to the authenticated user.
 type WorkspaceCapabilities struct {
-	CookingV1      bool `json:"cooking_v1"`
-	ProductTypesV1 bool `json:"product_types_v1"`
+	CookingProgress       bool `json:"cooking_progress_v1,omitempty"`
+	CookingProgressStarts bool `json:"cooking_progress_starts"`
+	ProductionProfit      bool `json:"production_profit_v1,omitempty"`
+	CookingV1             bool `json:"cooking_v1"`
+	ProductTypesV1        bool `json:"product_types_v1"`
 }
 
 func productTypesEnabled() bool {
 	return !strings.EqualFold(strings.TrimSpace(os.Getenv("PRODUCT_TYPES_V1_ENABLED")), "false")
 }
 func workspaceCapabilities() WorkspaceCapabilities {
-	return WorkspaceCapabilities{ProductTypesV1: productTypesEnabled(), CookingV1: CookingEnabled()}
+	return WorkspaceCapabilities{CookingProgress: CookingEnabled(), CookingProgressStarts: services.ProgressEnabled(), ProductionProfit: services.ProductionProfitEnabled(), ProductTypesV1: productTypesEnabled(), CookingV1: CookingEnabled()}
 }
 
 type WorkspaceResponse struct {

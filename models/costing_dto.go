@@ -77,12 +77,14 @@ type CostEstimate struct {
 	CalculatedAt        time.Time               `json:"calculated_at"`
 }
 type CostSnapshot struct {
-	Provenance   *CostProvenance `json:"provenance,omitempty"`
-	Version      int             `json:"version"`
-	Source       string          `json:"source"`
-	Amount       float64         `json:"amount"`
-	Estimate     *CostEstimate   `json:"estimate,omitempty"`
-	CalculatedAt time.Time       `json:"calculated_at"`
+	ReferencePrice    *float64        `json:"reference_price,omitempty"`
+	ReferenceCurrency string          `json:"reference_currency,omitempty"`
+	Provenance        *CostProvenance `json:"provenance,omitempty"`
+	Version           int             `json:"version"`
+	Source            string          `json:"source"`
+	Amount            float64         `json:"amount"`
+	Estimate          *CostEstimate   `json:"estimate,omitempty"`
+	CalculatedAt      time.Time       `json:"calculated_at"`
 }
 type ProductCostComponentInput struct {
 	RecipeID  uint    `json:"recipe_id"`

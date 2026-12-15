@@ -35,22 +35,38 @@ func requireNewCooking(c *gin.Context) bool {
 	}
 	return true
 }
+
+type CookingErrorResponse struct {
+	Code   string                    `json:"code"`
+	Field  *string                   `json:"field,omitempty"`
+	Error  string                    `json:"error"`
+	Issues []services.CookingBlocker `json:"issues,omitempty"`
+}
+
 func cookingFailure(c *gin.Context, err error) {
 	var conflict *services.CookingConflict
 	var invalid *services.CookingCalculationError
+	var blockers *services.CookingBlockers
+	status := http.StatusInternalServerError
+	reply := CookingErrorResponse{Code: "cooking_failed", Error: "Cooking operation failed"}
 	switch {
+	case errors.Is(err, services.ErrProgressForbidden):
+		status, reply.Code, reply.Error = 403, "read_only", "This role cannot change cooking progress"
 	case errors.Is(err, errCookingReadOnly):
-		c.JSON(403, gin.H{"code": "read_only", "error": "This role cannot change inventory-tracked orders"})
+		status, reply.Code, reply.Error = 403, "read_only", "This role cannot change inventory-tracked orders"
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		c.JSON(404, gin.H{"code": "not_found", "error": "Cooking resource was not found"})
+		status, reply.Code, reply.Error = 404, "not_found", "Cooking resource was not found"
 	case errors.As(err, &conflict):
-		c.JSON(409, gin.H{"code": conflict.Code, "error": conflict.Message})
+		status, reply.Code, reply.Error = 409, conflict.Code, conflict.Message
 	case errors.As(err, &invalid):
-		c.JSON(400, gin.H{"code": invalid.Code, "field": invalid.Field, "error": invalid.Message})
-	default:
-		c.JSON(500, gin.H{"code": "cooking_failed", "error": "Cooking operation failed"})
+		status, reply.Code, reply.Error, reply.Field = 400, invalid.Code, invalid.Message, &invalid.Field
 	}
+	if errors.As(err, &blockers) {
+		reply.Issues = blockers.Issues
+	}
+	c.JSON(status, reply)
 }
+
 func cookingID(c *gin.Context) (uint, bool) {
 	id, e := strconv.ParseUint(c.Param("id"), 10, 32)
 	if e != nil || id == 0 {
@@ -83,7 +99,7 @@ func cookingResult(c *gin.Context, result json.RawMessage, e error) {
 // @Accept json
 // @Param request body models.CookingPlanInput true "Cooking request; quantities are decimal strings"
 // @Success 200 {object} models.CookingPlanPreview
-// @Failure 400,401,403,404,409,500,503 {object} map[string]string
+// @Failure 400,401,403,404,409,500,503 {object} CookingErrorResponse
 // @Router /api/cooking/plan-preview [post]
 func PreviewCookingPlan(c *gin.Context) {
 	if !requireNewCooking(c) {
@@ -109,7 +125,7 @@ func PreviewCookingPlan(c *gin.Context) {
 // @Accept json
 // @Param request body models.CookingCreateInput true "Cooking request; quantities are decimal strings"
 // @Success 200 {object} models.CookingRun
-// @Failure 400,401,403,404,409,500,503 {object} map[string]string
+// @Failure 400,401,403,404,409,500,503 {object} CookingErrorResponse
 // @Router /api/cooking-runs [post]
 func CreateCookingRun(c *gin.Context) {
 	if !requireNewCooking(c) || !cookingWriteAllowed(c) {
@@ -408,7 +424,7 @@ func GetCookingOperation(c *gin.Context) {
 // @Param request body models.CookingCreateInput true "Cooking request; quantities are decimal strings"
 // @Param id path int true "Cooking run ID"
 // @Success 200 {object} models.CookingRun
-// @Failure 400,401,403,404,409,500,503 {object} map[string]string
+// @Failure 400,401,403,404,409,500,503 {object} CookingErrorResponse
 // @Router /api/cooking-runs/{id}/plan [put]
 func ReplanCookingRun(c *gin.Context) {
 	if !cookingWriteAllowed(c) {

@@ -67,3 +67,14 @@ send `configuration_version` on updates and must refresh after a 409 conflict.
 After a committed write, `refresh_required: true` means the write succeeded but
 the fresh read failed; retry the read rather than the write. Order snapshots
 retain captured composition and package provenance across later catalog edits.
+
+## Per-order configurations
+
+Each saved configuration describes one sale unit. A standard product keeps
+its recipe and can split its net weight into up to 100 portion rows with
+positive counts up to 10,000 each. A set preserves its original multiset
+of slot weights. The selected recipes may repeat. A note is limited to
+500 characters. Calculated sets aggregate grams by recipe before applying
+ingredient rates and the original single package estimate. Manual costs
+remain manual. The actual material charge is recorded during packing.
+Price-only changes retain the original estimate and reference price.

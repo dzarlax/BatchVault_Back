@@ -53,6 +53,44 @@ own held stock is available without hiding already consumed coverage. Create
 rejects `run_id`. Create/replan bodies are flat: plan fields plus `title`, `date`,
 `source_signature`, `stock_version`, `operation_id` (and `version` for replan).
 
+The preview includes `stock_options` for matching orders and loose flavors.
+Join each `lot_id` to `stock.lots` for the unit and name. `max_quantity` is
+the absolute selectable amount with all other choices fixed, including the
+run's own remaining holds. It is a decimal string. A zero ceiling may carry
+`incompatible_composition` or `no_remaining_demand`. Unavailable lots can be
+absent. Retain a way to remove invalid choices even when preview fails.
+Older servers omit the field. An empty array means no available options.
+
+Submit positive `stock_uses` entries with `lot_id` and decimal-string `quantity`.
+Count whole packs first against the same ordered product. Exact grams grouped
+by recipe must match the saved lot. A price edit increments the catalog version
+but leaves an otherwise matching pack eligible after refresh. Recipe IDs do
+not identify historical ingredient formulations. Loose grams reduce remaining
+flavor demand. A preview never reserves stock. Save using the fresh signature
+and versions. Refresh and confirm again after a conflict.
+
+Choose orders explicitly across dates. The server groups finished demand by recipe
+and keeps order lines and package counts separate. A preview failure retains
+the first HTTP error and may include an `issues` array. Each entry has
+`code`, `message`, `field`, `action` and the relevant identifiers
+(`order_id`, `order_item_id`, `product_id`, `package_id` or `recipe_id`).
+Recovery actions include `review_order`, `edit_product`, `edit_package`,
+`edit_recipe` and `select_base`. Unavailable orders return 404 without catalog data.
+
+Preview success may contain `plan.issues`. A flavor with no mass base returns
+`base_missing` and needs a recipe edit. One candidate is automatic. For multiple
+candidates, resolve `base_selection_required` with a map such as
+`"base_selections": {"17": 42}`, where 17 identifies the recipe and 42 identifies
+its recipe ingredient row. Preview again before saving. Missing yield
+(`planned_yield_missing`) allows a draft without a suggested weight.
+
+Echo the opaque preview signature only for the quoted workspace, run, sources,
+lot selections and net demand. Preparation uses the persisted run signature.
+After a conflict, refresh, compare and ask for confirmation before resubmitting.
+Use the operation receipt to resolve a lost response. Replan accepts a calendar
+date (`YYYY-MM-DD`) or RFC3339 timestamp and preserves the date when omitted
+or empty.
+
 A read run exposes `plan_input` preserving make-ahead extras and projecting only
 **remaining held** quantities from its original selected source lots. Consumed
 and released selections cannot become fresh reservations when replanning.
@@ -128,3 +166,102 @@ all ledger tables and receipts; do not drop tables or revert to an older backend
 that ignores outstanding holds/issued quantities. Correct stock through explicit
 reasoned adjustments. Deployment and destructive schema rollback require
 separate review and approval.
+
+## Physical packaging history
+
+Sale units and pouches are separate quantities. The stock calculation continues
+to consume the frozen product composition once per sale unit. A kilogram sold
+as one product and split into five large pouches consumes 1 kg and creates one
+stock unit. With a whole bag price of 12 RSD it records 60 RSD in packaging.
+Selecting already packaged stock in planning creates no new usage record.
+
+The additive migration creates packaging materials, defaults and usage records.
+Material cost is per whole bag in the workspace currency, with up to four
+decimal places. A half piece contributes 0.5 bag equivalents. Filled and spoiled
+pieces both consume material. The system tracks material consumed, not how many
+bags were opened or how many offcuts remain. A blank cost is unknown. A zero
+cost is valid. Switching currency suppresses old prices until they are updated.
+
+The server calculates exact row costs and rounds the operation total once.
+An operation spanning several products stores the rounded amount on one
+usage record. Run history adds saved totals separately for each currency.
+Material names, prices, counts and piece sizes are immutable snapshots.
+A missing price or an unrecorded product marks the session incomplete.
+Legacy packings remain unrecorded. A result without packing has no session.
+
+The workspace stock lock serializes material and packing writes. An initial
+packing uses the outer results operation ID. Failed writes roll back the
+output, reservations and usage together. Recovery reuses the original body
+and operation ID. See the [HTTP contract](../API_DOCUMENTATION.md#actual-packaging-use).
+Packaging records never modify order snapshots, package estimates, sales
+prices or dashboard profit. Preserve all three tables during rollback.
+
+## Production cost and profit
+
+Enable both `PRODUCTION_PROFIT_ENABLED=true` and `COOKING_ENABLED=true` to
+advertise `production_profit_v1`. The production profit flag defaults off.
+The additive cooking migration installs workspace cost settings and a
+versioned cost ledger. Existing stock and historical order estimates stay
+unchanged. Disable the profit flag to hide cost entry and reports. Keep
+the ledger, cooking stock hooks and the new backend installed to preserve
+outstanding debits and replay receipts.
+
+A saved quote freezes input rates, prices and overrides. Preparation can
+store an informational review. Output and packing each require their own
+current quote when a cost input is supplied. The server records the unit
+cost of usable food by flavour, keyed by the stock lot. An output with zero
+usable grams records a loss. During packing, each source lot supplies a
+proportional share of its flavour to every participating product. The
+packaged origin retains source lot IDs, grams, monetary shares and the
+operation ID. Filled and spoiled materials and packing time are charged
+once. Reusing sealed units never creates new packaging expenses.
+
+The stock transaction writes one issue debit per consumed allocation.
+Ready orders remain previews. Reopening excludes the sale from totals and
+does not restore stock. Re-finishing reuses the same debit. An unmatched
+issue is flagged for review. Positive corrections of unknown provenance
+make the remaining lot incomplete. Losses outside orders stay separate.
+All monetary allocations use rational arithmetic and currency minor units.
+Largest remainders are reconciled across components, products and remaining
+inventory. No currency conversion or automatic history reconstruction occurs.
+
+The original dashboard and saved order estimates remain independent.
+The new report includes production and packing only. It does not infer
+payments, taxes, rent, delivery costs or business-wide net income.
+
+## Variant packing and shopping (3.5)
+
+Order configuration snapshots and stock variant columns are additive.
+A physical variant key covers catalogue product, package and the canonical
+multiset of recipe, grams and portion count. Names, prices and notes have
+no effect. Compact numeric handles are checked for collisions within a plan.
+Full keys are compared for sealed stock. Standard stock with unknown splits
+cannot satisfy configured lines. Saved order IDs determine coverage.
+One unambiguous material default can be scaled to the requested portions.
+For mixed defaults, review material rows or explicitly leave usage unknown.
+A recorded split must match the configured number of filled pieces.
+
+The shopping list converts each selected base to grams and applies yield
+to uncovered demand before summing by ingredient. Rounding follows grouping.
+Missing yield or base selection stays visible in recipe issues.
+Preserve all order, lot and cost records on rollback. Keep a variant-aware
+reader and suspend configured writes until all participants can use 3.5.
+
+## Resuming on another phone
+
+With COOKING_ENABLED=true, set COOKING_PROGRESS_ENABLED=false to suspend new
+starts without stranding ongoing work. The migration adds one journal per
+workspace and run plus durable operation receipts. Existing preparations
+remain manual until explicitly tracked. Changing a journal takes the workspace
+lock but leaves run and stock versions, orders, expenses and packaging alone.
+
+An overdue load still occupies its dryer. Multiple loads on the same dryer
+must not overlap across active runs. Finish each load and account for all
+prepared grams before submitting results. Confirm packed quantities against
+available output. Only the results transaction posts initial stock and costs.
+Release tracking before a manual replacement, replan or archive. Release ends
+tracking permanently for that run and preserves its history.
+
+A clean installation recovers the last acknowledged snapshot after login to
+the same server and workspace. Unsent edits and local conflict backups require
+the original installation. Keep it until pending writes are acknowledged.

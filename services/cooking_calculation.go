@@ -219,7 +219,7 @@ func BuildCookingPlan(orders []models.Order, products []models.Product, recipes 
 		recipeMap[r.ID] = r
 	}
 	plan := models.CookingPlan{Flavors: []models.CookingFlavorPlan{}, Products: []models.CookingProductSnapshot{}, OrderLines: []models.CookingOrderLine{}, Issues: []models.CookingIssue{}}
-	productIDs := map[uint]bool{}
+	specs := map[uint]models.CookingProductSnapshot{}
 	byRecipe := map[uint]*big.Rat{}
 	for _, order := range orders {
 		for _, item := range order.Items {
@@ -231,14 +231,42 @@ func BuildCookingPlan(orders []models.Order, products []models.Product, recipes 
 				return plan, cookingError("unknown_product", "items.product_id", "Order references an unknown product")
 			}
 			weights, err := componentRecipeWeights(p, productMap, recipeMap)
+			id, key := physicalVariant(p.ID, p.PackageID, item.Configuration)
+			if item.Configuration != nil {
+				if _, exists := productMap[id]; exists {
+					return plan, cookingError("variant_collision", "configuration", "Packing identity conflict")
+				}
+				if item.CostSnapshot != nil && item.CostSnapshot.Provenance != nil && item.CostSnapshot.Provenance.Package.ID != p.PackageID {
+					return plan, cookingError("package_changed", "configuration", "Review changed packaging")
+				}
+				weights, err = variantWeights(p, item.Configuration, recipeMap)
+			}
 			if err != nil {
 				return plan, err
 			}
 			for rid, weight := range weights {
 				addRat(byRecipe, rid, new(big.Rat).Mul(weight, big.NewRat(int64(item.Quantity), 1)))
 			}
-			productIDs[p.ID] = true
-			plan.OrderLines = append(plan.OrderLines, models.CookingOrderLine{OrderID: order.ID, OrderItemID: item.ID, ProductID: p.ID, Quantity: item.Quantity})
+			if old, ok := specs[id]; ok && old.PhysicalKey != key {
+				return plan, cookingError("variant_collision", "configuration", "Packing identity conflict")
+			}
+			spec := models.CookingProductSnapshot{ID: id, Name: p.Name, NetWeightG: derefDecimal(p.Package.NetWeightG), ConfigurationVersion: p.ConfigurationVersion, PhysicalKey: key}
+			if item.Configuration != nil {
+				spec.CatalogProductID = p.ID
+				cfg := *item.Configuration
+				cfg.Note = ""
+				spec.Configuration = &cfg
+			}
+			for rid, w := range weights {
+				grams, e := cookingString(w)
+				if e != nil {
+					return plan, e
+				}
+				spec.Components = append(spec.Components, models.CookingComponent{RecipeID: rid, QuantityG: grams})
+			}
+			sort.Slice(spec.Components, func(i, j int) bool { return spec.Components[i].RecipeID < spec.Components[j].RecipeID })
+			specs[id] = spec
+			plan.OrderLines = append(plan.OrderLines, models.CookingOrderLine{OrderID: order.ID, OrderItemID: item.ID, ProductID: id, Configuration: item.Configuration, Quantity: item.Quantity})
 		}
 	}
 	for _, extra := range extras {
@@ -251,16 +279,8 @@ func BuildCookingPlan(orders []models.Order, products []models.Product, recipes 
 		}
 		addRat(byRecipe, extra.RecipeID, weight)
 	}
-	for id := range productIDs {
-		p := productMap[id]
-		weights, _ := componentRecipeWeights(p, productMap, recipeMap)
-		components := make([]models.CookingComponent, 0, len(weights))
-		for rid, weight := range weights {
-			s, _ := cookingString(weight)
-			components = append(components, models.CookingComponent{RecipeID: rid, QuantityG: s})
-		}
-		sort.Slice(components, func(i, j int) bool { return components[i].RecipeID < components[j].RecipeID })
-		plan.Products = append(plan.Products, models.CookingProductSnapshot{ID: p.ID, Name: p.Name, NetWeightG: derefDecimal(p.Package.NetWeightG), ConfigurationVersion: p.ConfigurationVersion, Components: components})
+	for _, spec := range specs {
+		plan.Products = append(plan.Products, spec)
 	}
 	sort.Slice(plan.Products, func(i, j int) bool { return plan.Products[i].ID < plan.Products[j].ID })
 	ids := make([]uint, 0, len(byRecipe))
@@ -273,18 +293,16 @@ func BuildCookingPlan(orders []models.Order, products []models.Product, recipes 
 		snap := recipeSnapshot(r)
 		bases := recipeBaseRows(snap)
 		flavor := models.CookingFlavorPlan{RecipeID: id, Name: r.Name, RecipeSnapshot: snap, TargetFinishedG: "", Issues: []models.CookingIssue{}}
-		target, _ := cookingString(byRecipe[id])
+		target, err := cookingString(byRecipe[id])
+		if err != nil {
+			return plan, err
+		}
 		flavor.TargetFinishedG = target
 		if len(bases) == 1 {
 			flavor.BaseRecipeIngredientID = bases[0].RecipeIngredientID
 			flavor.RecipeSnapshot.BaseRecipeIngredientID = bases[0].RecipeIngredientID
 		}
-		if len(bases) != 1 {
-			issue := models.CookingIssue{Code: "base_selection_required", Message: "Choose exactly one mass-based base ingredient", Field: "base_recipe_ingredient_id", RecipeID: id}
-			flavor.Issues = append(flavor.Issues, issue)
-			plan.Issues = append(plan.Issues, issue)
-		}
-		if chosen := baseSelections[id]; chosen != 0 {
+		if chosen, selected := baseSelections[id]; selected {
 			found := false
 			for _, row := range bases {
 				if row.RecipeIngredientID == chosen {
@@ -298,35 +316,58 @@ func BuildCookingPlan(orders []models.Order, products []models.Product, recipes 
 			flavor.BaseRecipeIngredientID = chosen
 			flavor.RecipeSnapshot.BaseRecipeIngredientID = chosen
 		}
+		if flavor.BaseRecipeIngredientID == 0 {
+			issue := baseSelectionIssue(id)
+			if len(bases) == 0 {
+				issue.Code = "base_missing"
+				issue.Message = "Add a base ingredient in grams or kilograms to this recipe"
+			}
+			flavor.Issues = append(flavor.Issues, issue)
+			plan.Issues = append(plan.Issues, issue)
+		}
 		if r.PlannedYieldG == nil {
 			issue := models.CookingIssue{Code: "planned_yield_missing", Message: "Recipe has no planned finished yield; suggested main ingredient weight cannot be calculated", Field: "planned_yield_g", RecipeID: id}
 			flavor.Issues = append(flavor.Issues, issue)
 			plan.Issues = append(plan.Issues, issue)
 		} else if flavor.BaseRecipeIngredientID != 0 {
-			yield, err := cookingRat(string(*r.PlannedYieldG), "planned_yield_g", false)
+			suggestion, err := suggestedBaseGrams(flavor, byRecipe[id])
 			if err != nil {
 				return plan, err
 			}
-			baseRow := models.CookingIngredientAmount{}
-			for _, row := range bases {
-				if row.RecipeIngredientID == flavor.BaseRecipeIngredientID {
-					baseRow = row
-				}
-			}
-			base, err := amountInGrams(baseRow.Quantity, baseRow.Unit, "base.quantity")
-			if err != nil {
-				return plan, err
-			}
-			suggestion := new(big.Rat).Quo(new(big.Rat).Mul(byRecipe[id], base), yield)
-			s, err := cookingString(suggestion)
-			if err != nil {
-				return plan, err
-			}
-			flavor.SuggestedMeatG = &s
+			flavor.SuggestedMeatG = &suggestion
 		}
 		plan.Flavors = append(plan.Flavors, flavor)
 	}
 	return plan, nil
+}
+
+// Calculate from recipe quantities so stock deductions never scale a rounded estimate.
+func suggestedBaseGrams(flavor models.CookingFlavorPlan, target *big.Rat) (string, error) {
+	n, e := exactBaseGrams(flavor, target)
+	if e != nil {
+		return "", e
+	}
+	return cookingString(n)
+}
+func exactBaseGrams(flavor models.CookingFlavorPlan, target *big.Rat) (*big.Rat, error) {
+	if flavor.RecipeSnapshot.PlannedYieldG == nil {
+		return nil, cookingError("planned_yield_missing", "planned_yield_g", "Recipe has no planned finished yield")
+	}
+	yield, err := cookingRat(*flavor.RecipeSnapshot.PlannedYieldG, "planned_yield_g", false)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range recipeBaseRows(flavor.RecipeSnapshot) {
+		if row.RecipeIngredientID != flavor.BaseRecipeIngredientID {
+			continue
+		}
+		base, err := amountInGrams(row.Quantity, row.Unit, "base.quantity")
+		if err != nil {
+			return nil, err
+		}
+		return new(big.Rat).Quo(new(big.Rat).Mul(target, base), yield), nil
+	}
+	return nil, cookingError("invalid_base_selection", "base_recipe_ingredient_id", "Selected base ingredient is not in the recipe")
 }
 
 func derefDecimal(value *models.Decimal) string {

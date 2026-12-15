@@ -36,10 +36,17 @@ func SetupRoutes(router *gin.Engine) {
 			protectedRoutes.PATCH("/workspaces/current", controllers.UpdateCurrentWorkspaceCurrency)
 		}
 
-		// Cooking uses quantity-only previews and an independent inventory ledger.
+		// Cooking keeps physical packaging and stock separate from order estimates.
+		protectedRoutes.GET("/packaging", controllers.GetPackaging)
+		protectedRoutes.POST("/packaging/materials", controllers.AddMaterial)
+		protectedRoutes.PUT("/packaging/materials/:id", controllers.UpdateMaterial)
+		protectedRoutes.PUT("/packaging/defaults/:id", controllers.SetPackagingDefaults)
 		protectedRoutes.POST("/cooking/plan-preview", controllers.PreviewCookingPlan)
 		protectedRoutes.POST("/cooking/preparation-preview", controllers.PreviewCookingPreparation)
 		protectedRoutes.GET("/cooking/operations/:operation_id", controllers.GetCookingOperation)
+		protectedRoutes.GET("/cooking-progress", controllers.ListCookingProgress)
+		protectedRoutes.GET("/cooking-runs/:id/progress", controllers.GetCookingProgress)
+		protectedRoutes.PUT("/cooking-runs/:id/progress", controllers.PutCookingProgress)
 		protectedRoutes.GET("/cooking-runs", controllers.ListCookingRuns)
 		protectedRoutes.POST("/cooking-runs", controllers.CreateCookingRun)
 		protectedRoutes.GET("/cooking-runs/:id", controllers.GetCookingRun)
@@ -89,6 +96,11 @@ func SetupRoutes(router *gin.Engine) {
 
 		// Dashboard routes
 		protectedRoutes.GET("/dashboard", controllers.GetDashboardData)
+		protectedRoutes.GET("/cooking/cost-settings", controllers.GetCostSettings)
+		protectedRoutes.PUT("/cooking/cost-settings", controllers.UpdateCostSettings)
+		protectedRoutes.POST("/cooking-runs/:id/cost-preview", controllers.PreviewProductionCosts)
+		protectedRoutes.GET("/orders/:id/profit", controllers.GetProductionProfit)
+		protectedRoutes.GET("/dashboard/production-profit", controllers.ProductionReport)
 		protectedRoutes.GET("/dashboard/profit", controllers.GetProfitData)
 
 		// Client routes
@@ -101,6 +113,7 @@ func SetupRoutes(router *gin.Engine) {
 		// Order routes
 		protectedRoutes.GET("/orders", controllers.GetOrders)
 		protectedRoutes.GET("/orders/:id", controllers.GetOrder)
+		protectedRoutes.POST("/orders/line-preview", controllers.PreviewOrderLine)
 		protectedRoutes.POST("/orders", controllers.AddOrder)
 		protectedRoutes.PUT("/orders/:id", controllers.UpdateOrder)
 		protectedRoutes.PUT("/orders/:id/status", controllers.UpdateOrderStatus)
