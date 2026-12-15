@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gorm.io/gorm"
 	"math/big"
 	"mobile-backend-go/database"
@@ -24,7 +25,7 @@ func (s CookingService) holdPlanStock(tx *gorm.DB, run *models.CookingRun, uses 
 			return e
 		}
 		if lot.Kind == "packaged" {
-			if e = s.reservePackages(tx, run, lot, use.Quantity); e != nil {
+			if e = s.reservePackages(tx, run, lot, use.Quantity, nil); e != nil {
 				return e
 			}
 		} else {
@@ -43,7 +44,7 @@ func (s CookingService) holdPlanStock(tx *gorm.DB, run *models.CookingRun, uses 
 	}
 	return nil
 }
-func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot models.CookingStockLot, quantity string) error {
+func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot models.CookingStockLot, quantity string, tracked map[string]int) error {
 	remaining, e := stockNumber(quantity)
 	if e != nil {
 		return e
@@ -78,6 +79,18 @@ func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot
 			held.Add(held, n)
 		}
 		needed := new(big.Rat).Sub(big.NewRat(int64(item.Quantity), 1), held)
+		if tracked != nil {
+			// A tracked pack belongs to the exact order line selected on the phone.
+			count := tracked[fmt.Sprintf("%d-%d", line.OrderID, line.OrderItemID)]
+			if count == 0 {
+				continue
+			}
+			selected := big.NewRat(int64(count), 1)
+			if selected.Cmp(needed) > 0 || selected.Cmp(remaining) > 0 {
+				return cookingConflict("progress_mismatch", "An order no longer needs the recorded packages")
+			}
+			needed = selected
+		}
 		if needed.Sign() <= 0 {
 			continue
 		}
@@ -93,6 +106,9 @@ func (s CookingService) reservePackages(tx *gorm.DB, run *models.CookingRun, lot
 			return e
 		}
 		remaining.Sub(remaining, needed)
+	}
+	if tracked != nil && remaining.Sign() != 0 {
+		return cookingConflict("progress_mismatch", "Unable to reserve all recorded packages for their orders")
 	}
 	return tx.Model(&models.CookingStockLot{}).Where("id = ? AND workspace_id = ?", lot.ID, s.WorkspaceID).Update("reserved", lot.Reserved).Error
 }
@@ -252,9 +268,11 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 		if e := tx.Where("workspace_id = ? AND id = ?", s.WorkspaceID, id).First(&run).Error; e != nil {
 			return 0, e
 		}
-		if e := s.closeProgress(tx, run, input); e != nil {
-			return 0, e
+		tracked, err := s.closeProgress(tx, run, input)
+		if err != nil {
+			return 0, err
 		}
+
 		if e := versionCooking(run.Version, input.Version); e != nil {
 			return 0, e
 		}
@@ -313,7 +331,7 @@ func (s CookingService) Results(id uint, input models.CookingResultInput) (json.
 				// Its new lot IDs are server-owned and cannot be selected by the caller.
 				packing.Sources = append(append([]models.CookingStockUse(nil), packing.Sources...), outputSources...)
 			}
-			if e = s.applyPacking(tx, &run, packing, costs); e != nil {
+			if e = s.applyPacking(tx, &run, packing, costs, tracked); e != nil {
 				return 0, e
 			}
 		}
@@ -346,7 +364,7 @@ func (s CookingService) Pack(id uint, input models.CookingPackingInput) (json.Ra
 		if e = costs.record(tx, run, input.OperationID); e != nil {
 			return 0, e
 		}
-		if e := s.applyPacking(tx, &run, input, costs); e != nil {
+		if e := s.applyPacking(tx, &run, input, costs, nil); e != nil {
 			return 0, e
 		}
 		run.Version++
@@ -356,7 +374,7 @@ func (s CookingService) Pack(id uint, input models.CookingPackingInput) (json.Ra
 		return id, nil
 	})
 }
-func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input models.CookingPackingInput, costs *expensePlan) error {
+func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input models.CookingPackingInput, costs *expensePlan, tracked map[string]int) error {
 	lots, available, e := s.bulkSources(tx, *run, input.Sources)
 	if e != nil {
 		return e
@@ -456,7 +474,7 @@ func (s CookingService) applyPacking(tx *gorm.DB, run *models.CookingRun, input 
 		if e = links.store(tx, lot); e != nil {
 			return e
 		}
-		if e = s.reservePackages(tx, run, lot, lot.Quantity); e != nil {
+		if e = s.reservePackages(tx, run, lot, lot.Quantity, tracked); e != nil {
 			return e
 		}
 	}

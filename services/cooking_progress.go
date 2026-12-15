@@ -205,30 +205,30 @@ func (s CookingService) checkProgressOrders(tx *gorm.DB, run *models.CookingRun)
 	return nil
 }
 
-func (s CookingService) closeProgress(tx *gorm.DB, run models.CookingRun, input models.CookingResultInput) error {
+func (s CookingService) closeProgress(tx *gorm.DB, run models.CookingRun, input models.CookingResultInput) (map[string]int, error) {
 	p, err := readProgress(tx, s.WorkspaceID, run.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if p.Revision == 0 || p.Closed {
 		if input.ProgressRevision != nil {
-			return cookingConflict("stale_progress", "Tracking is not active")
+			return nil, cookingConflict("stale_progress", "Tracking is not active")
 		}
-		return nil
+		return nil, nil
 	}
 	if err = s.progressAccess(tx, true); err != nil {
-		return err
+		return nil, err
 	}
 	if input.ProgressRevision == nil || *input.ProgressRevision != p.Revision {
-		return cookingConflict("stale_progress", "Review the latest progress before saving results")
+		return nil, cookingConflict("stale_progress", "Review the latest progress before saving results")
 	}
 	if err = s.checkProgressOrders(tx, &run); err != nil {
-		return err
+		return nil, err
 	}
 	if err = validateProgressResults(run, p.Journal, input); err != nil {
-		return err
+		return nil, err
 	}
 	p.Closed = true
 	p.Revision++
-	return tx.Save(&p).Error
+	return p.Journal.Counts, tx.Save(&p).Error
 }

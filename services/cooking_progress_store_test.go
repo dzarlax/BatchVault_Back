@@ -250,3 +250,25 @@ func TestProgressGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProgressReservesOnlyMarkedOrder(t *testing.T) {
+	s, run, j := progressStore(t)
+	now := time.Now().UTC()
+	j.FirstPack = &now
+	j.Counts = map[string]int{"104-1": 0, "105-3": 1}
+	if _, err := s.SaveProgress(run.ID, progressRequest(0, j)); err != nil {
+		t.Fatal(err)
+	}
+	rev := uint(1)
+	result := models.CookingResultInput{ProgressRevision: &rev, Version: run.Version, StockVersion: run.StockVersion, OperationID: uuid.NewString(), ActualUsableG: outputFixture(), Packing: &models.CookingPackingInput{Lines: []models.CookingPackingLineInput{{ProductID: 101, Quantity: 1}}}}
+	if _, err := s.Results(run.ID, result); err != nil {
+		t.Fatal(err)
+	}
+	var a []models.CookingStockAllocation
+	if err := s.DB.Where("kind = ? AND state = ?", "order", "held").Find(&a).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(a) != 1 || a[0].OrderID != 105 || a[0].OrderItemID != 3 {
+		t.Fatalf("wrong reservation %+v", a)
+	}
+}
