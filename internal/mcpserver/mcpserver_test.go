@@ -461,3 +461,54 @@ func TestSearchReportsMoreResults(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchIsRejected(t *testing.T) {
+	f := newFixture(t)
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_client","arguments":{"request_id":"b","name":"A","surname":"B"}}}`
+	r, err := http.NewRequest(http.MethodPost, f.server.URL+"/mcp", strings.NewReader(" \n["+call+"]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	response, err := bearer{}.RoundTrip(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var clients int64
+	database.DB.Model(&models.Client{}).Where("name = ?", "A").Count(&clients)
+	if response.StatusCode != http.StatusBadRequest || clients != 0 {
+		t.Fatalf("status=%d clients=%d", response.StatusCode, clients)
+	}
+}
+
+func TestOrderEdgeCases(t *testing.T) {
+	f := newFixture(t)
+	s := f.connect(t)
+	args := f.orderArgs("huge", f.own.client.ID, f.own.product.ID)
+	args["lines"] = []map[string]any{{"product_id": f.own.product.ID, "quantity": 3, "price": 1e308}}
+	fails(t, s, "create_order", args, "invalid_argument")
+
+	var order createOrderOutput
+	ok(t, s, "create_order", f.orderArgs("archived", f.own.client.ID, f.own.product.ID), &order)
+	if err := database.DB.Delete(&models.Product{}, f.own.product.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var saved orderView
+	ok(t, s, "get_order", map[string]any{"order_id": order.ID}, &saved)
+	if saved.Lines[0].ProductName != f.own.product.Name {
+		t.Fatalf("lines = %+v", saved.Lines)
+	}
+
+	// A recipe-costed product without a recipe has no cost, so it cannot be ordered.
+	ws := f.own.workspace.ID
+	incomplete := models.Product{Name: "Unfinished", Price: 1, CostMode: models.CostModeRecipe, PackageID: f.own.product.PackageID, UserID: f.user.ID, WorkspaceID: &ws}
+	create(t, &incomplete)
+	var found findProductsOutput
+	ok(t, s, "find_products", map[string]any{"query": "unfinished"}, &found)
+	if len(found.Products) != 1 || found.Products[0].CostComplete {
+		t.Fatalf("products = %+v", found)
+	}
+	fails(t, s, "create_order", f.orderArgs("incomplete", f.own.client.ID, incomplete.ID), "cost_incomplete")
+}

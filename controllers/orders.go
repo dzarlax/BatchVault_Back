@@ -161,6 +161,10 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
+	if orderID < 0 {
+		cookingFailure(c, gorm.ErrRecordNotFound)
+		return
+	}
 	if _, err := ChangeOrderStatus(requestActor(c), uint(orderID), requestBody.Status); err != nil {
 		cookingFailure(c, err)
 		return

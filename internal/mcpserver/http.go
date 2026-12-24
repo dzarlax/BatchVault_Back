@@ -1,9 +1,12 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -53,7 +56,7 @@ func newHandler(cfg Config, now func() time.Time) http.Handler {
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodyBytes},
 	)
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", authenticate(cfg, &limiter{now: now}, transport))
+	mux.Handle("/mcp", authenticate(cfg, &limiter{now: now}, rejectBatches(transport)))
 	return mux
 }
 
@@ -90,6 +93,29 @@ func authenticate(cfg Config, limit *limiter, next http.Handler) http.Handler {
 			currency: member.Workspace.Currency,
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, s)))
+	})
+}
+
+// rejectBatches refuses JSON-RPC batches, which the SDK still accepts from old
+// clients and which would run many calls as a single rate-limited request.
+func rejectBatches(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "unreadable request body", http.StatusBadRequest)
+			return
+		}
+		if bytes.HasPrefix(bytes.TrimLeft(body, " \t\r\n"), []byte("[")) {
+			http.Error(w, "batch requests are not supported", http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(w, r)
 	})
 }
 

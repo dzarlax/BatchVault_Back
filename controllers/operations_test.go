@@ -1,15 +1,20 @@
 package controllers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"mobile-backend-go/constants"
@@ -41,18 +46,31 @@ func publicCode(err error) string { code, _, _ := PublicError(err); return code 
 func TestCreateOrderMatchesHTTPOrder(t *testing.T) {
 	fixture, actor, events := setupOperations(t)
 	product := fixture.PersonalProduct
-	price := product.Price
 
-	viaHTTP, _, err := createOrder(actor, costedOrderInput{ClientID: fixture.PersonalClient.ID, Status: "new", Comment: "same",
-		Items: []orderItemInput{{ProductID: product.ID, Quantity: 2, Price: (*orderSalePrice)(&price)}}}, nil)
-	if err != nil {
-		t.Fatal(err)
+	body := fmt.Sprintf(`{"client_id":%d,"comment":"same","items":[{"product_id":%d,"quantity":2,"price":%v}]}`, fixture.PersonalClient.ID, product.ID, product.Price)
+	response := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(response)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(body))
+	c.Set("userID", actor.UserID)
+	c.Set("workspaceID", actor.WorkspaceID)
+	c.Set("workspaceRole", actor.Role)
+	AddOrder(c)
+	var posted models.Order
+	if err := json.Unmarshal(response.Body.Bytes(), &posted); err != nil || response.Code != http.StatusCreated {
+		t.Fatalf("status=%d err=%v body=%s", response.Code, err, response.Body)
 	}
-	viaMCP, replayed, err := CreateOrder(actor, NewOrder{ClientID: fixture.PersonalClient.ID, Comment: "same",
+	created, replayed, err := CreateOrder(actor, NewOrder{ClientID: fixture.PersonalClient.ID, Comment: "same",
 		Lines: []NewOrderLine{{ProductID: product.ID, Quantity: 2}}}, &RequestKey{"create_order", "a", "h"})
 	if err != nil || replayed {
 		t.Fatalf("replayed=%v err=%v", replayed, err)
 	}
+	stored := func(id uint) (order models.Order) {
+		if err := database.DB.Preload("Items").First(&order, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		return order
+	}
+	viaHTTP, viaMCP := stored(posted.ID), stored(created.ID)
 	a, b := viaHTTP.Items[0], viaMCP.Items[0]
 	if a.Price != b.Price || a.Cost_price != b.Cost_price || a.Quantity != b.Quantity || viaHTTP.Status != viaMCP.Status || viaHTTP.Comment != viaMCP.Comment {
 		t.Fatalf("orders differ: %+v / %+v", viaHTTP, viaMCP)
@@ -87,6 +105,13 @@ func TestCreateOrderRequestKey(t *testing.T) {
 	}
 	if countRows(t, &models.Order{}) != count || len(*events) != 1 {
 		t.Fatal("a repeated request had side effects")
+	}
+
+	if err := database.DB.Delete(&models.Order{}, first.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = CreateOrder(actor, order, &RequestKey{"create_order", "a", "h"}); publicCode(err) != "result_deleted" {
+		t.Fatalf("deleted result err = %v", err)
 	}
 
 	// A failed call must not consume the key.
@@ -241,6 +266,49 @@ func TestConcurrentRequestKeyCreatesOneOrder(t *testing.T) {
 	}
 	if n := countRows(t, &models.Order{}); n != 1 {
 		t.Fatalf("orders = %d", n)
+	}
+}
+
+func TestConcurrentSimilarClientsCreateOne(t *testing.T) {
+	db := operationsPostgres(t)
+	previous := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = previous })
+	if err := db.AutoMigrate(&models.User{}, &models.Workspace{}, &models.Client{}, &models.MCPRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	user, ws := models.User{Username: "client-race", Password: "unused"}, models.Workspace{Name: "MCP", Slug: "mcp"}
+	if err := errors.Join(db.Create(&user).Error, db.Create(&ws).Error); err != nil {
+		t.Fatal(err)
+	}
+	actor := Actor{UserID: user.ID, WorkspaceID: ws.ID, Role: constants.WorkspaceRoleOwner}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			_, _, err := CreateClient(actor, models.ClientCreateDTO{Name: "Same", Surname: "Person"}, true, &RequestKey{"create_client", fmt.Sprint(i), "h"})
+			if err != nil && publicCode(err) != "duplicate_client" {
+				t.Errorf("caller %d: %v", i, err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := countRows(t, &models.Client{}); n != 1 {
+		t.Fatalf("clients = %d", n)
+	}
+}
+
+func TestStatusEndpointRejectsNegativeID(t *testing.T) {
+	_, actor, _ := setupOperations(t)
+	response := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(response)
+	c.Params = gin.Params{{Key: "id", Value: "-1"}}
+	c.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"status":"ready"}`))
+	c.Set("userID", actor.UserID)
+	c.Set("workspaceID", actor.WorkspaceID)
+	c.Set("workspaceRole", actor.Role)
+	UpdateOrderStatus(c)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", response.Code)
 	}
 }
 

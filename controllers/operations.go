@@ -112,7 +112,7 @@ func createOrder(actor Actor, input costedOrderInput, key *RequestKey) (models.O
 			}
 			if previousID != 0 {
 				replayed = true
-				return loadCreatedOrder(tx, workspaceID, previousID, &order)
+				return replayError(loadCreatedOrder(tx, workspaceID, previousID, &order))
 			}
 			if err := validateOrderClient(tx, input.ClientID, workspaceID, 0); err != nil {
 				return err
@@ -227,9 +227,12 @@ func CreateClient(actor Actor, input models.ClientCreateDTO, rejectDuplicates bo
 			}
 			if previousID != 0 {
 				replayed = true
-				return tx.Where("id = ? AND workspace_id = ?", previousID, workspaceID).First(&client).Error
+				return replayError(tx.Where("id = ? AND workspace_id = ?", previousID, workspaceID).First(&client).Error)
 			}
 			if rejectDuplicates {
+				if err := database.LockClientCreation(tx, workspaceID); err != nil {
+					return err
+				}
 				var existing []models.Client
 				if err := tx.Where("workspace_id = ?", workspaceID).Order("id").Find(&existing).Error; err != nil {
 					return err
@@ -306,6 +309,14 @@ func claimRequest(tx *gorm.DB, workspaceID uint, key *RequestKey) (uint, error) 
 		return 0, errors.New("idempotency record has no result")
 	}
 	return saved.ResultID, nil
+}
+
+// replayError tells a deleted result apart from a wrong ID, so the caller does not recreate it.
+func replayError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return costConflict("result_deleted", "This request already created a record that was deleted later")
+	}
+	return err
 }
 
 func completeRequest(tx *gorm.DB, workspaceID uint, key *RequestKey, resultID uint) error {

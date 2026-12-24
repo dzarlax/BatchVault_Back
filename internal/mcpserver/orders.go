@@ -11,7 +11,12 @@ import (
 	"mobile-backend-go/models"
 )
 
-const maxOrderLines = 100
+// The amount limits only keep totals representable; they are far above real orders.
+const (
+	maxOrderLines = 100
+	maxQuantity   = 1_000_000
+	maxPrice      = 1e9
+)
 
 // orderQuery loads orders with their lines and live related rows of one workspace.
 func orderQuery(ctx context.Context, workspaceID uint) *gorm.DB {
@@ -146,11 +151,19 @@ func getOrder(ctx context.Context, s session, in getOrderInput) (orderView, erro
 	}
 	for _, item := range order.Items {
 		view.Lines = append(view.Lines, orderLine{
-			ProductID: item.ProductID, ProductName: item.Product.Name, Quantity: item.Quantity,
+			ProductID: item.ProductID, ProductName: productName(item), Quantity: item.Quantity,
 			Price: item.Price, LineTotal: money(item.Price * float64(item.Quantity)),
 		})
 	}
 	return view, nil
+}
+
+// productName falls back to the name saved with the order when the product was archived.
+func productName(item models.OrderItem) string {
+	if item.Product.ID == 0 && item.CostSnapshot != nil && item.CostSnapshot.Provenance != nil {
+		return item.CostSnapshot.Provenance.ProductName
+	}
+	return item.Product.Name
 }
 
 type newLineInput struct {
@@ -189,6 +202,9 @@ func createOrder(ctx context.Context, s session, in createOrderInput) (createOrd
 	}
 	order := controllers.NewOrder{ClientID: in.ClientID, Date: date, Comment: in.Comment}
 	for _, line := range in.Lines {
+		if line.Quantity > maxQuantity || (line.Price != nil && *line.Price > maxPrice) {
+			return out, invalidArgument("quantity must not exceed %d and price must not exceed %.0f", maxQuantity, maxPrice)
+		}
 		order.Lines = append(order.Lines, controllers.NewOrderLine{ProductID: line.ProductID, Quantity: line.Quantity, Price: line.Price})
 	}
 	created, replayed, err := controllers.CreateOrder(s.actor, order, key)

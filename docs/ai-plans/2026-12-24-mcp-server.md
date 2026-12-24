@@ -139,4 +139,13 @@ Exact tool contracts are recorded here before stage 2 code is written.
 - Added by the user on 2026-12-24: stage 2, items 1-3.
 - Steps 1 and 2 were committed together: both rewrite the same functions.
 
+**Stage 1 results (2026-12-24)**
+
+- Steps 1-2 by the lead, step 3 by a Sonnet subagent, step 4 by a separate Opus reviewer.
+- Run and passed: `go vet`, the full test suite with PostgreSQL 18, race tests for the MCP package and the shared operations, Docker image build (before the review fixes), and an end-to-end run of the real binary on an empty PostgreSQL database.
+- The review found no critical defects. Fixed: JSON-RPC batches bypassing the rate limit, a 500 instead of 404 for a negative order ID in REST, unbounded prices, concurrent duplicate clients, unclear replay of a deleted result, empty names of archived products.
+- Additions to the plan: `has_more` in searches, a price and quantity ceiling in MCP, requests with an `Origin` header are refused.
+- Not run: connection through the MCP Gateway, anything on the server.
+- Known limitation, not introduced here: GORM's default logger can print client contacts in slow or failed queries.
+
 Needs separate approval: merge (publishes a new production image), VPS configuration and token, deployment, adding the server to the MCP Gateway.
