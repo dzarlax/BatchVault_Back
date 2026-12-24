@@ -23,6 +23,14 @@ func PackageMutationTransaction(db *gorm.DB, fn func(*gorm.DB) error) error {
 	return db.Transaction(fn)
 }
 
+// LockClientCreation serializes duplicate checks for new clients in a workspace.
+func LockClientCreation(tx *gorm.DB, workspaceID uint) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(?, ?)", 1112950359, int64(workspaceID)).Error
+}
+
 // LockProductGraph serializes workspace graph mutations before row locks.
 func LockProductGraph(tx *gorm.DB, workspaceID uint) error {
 	if tx.Dialector.Name() != "postgres" {

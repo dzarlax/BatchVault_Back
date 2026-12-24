@@ -4,6 +4,7 @@ import (
 	"log"
 	"mobile-backend-go/database"
 	_ "mobile-backend-go/docs" // Import for Swagger documentation
+	"mobile-backend-go/internal/mcpserver"
 	"mobile-backend-go/middleware"
 	"mobile-backend-go/routes"
 	"mobile-backend-go/services"
@@ -63,8 +64,21 @@ func main() {
 		log.Fatalf("JWT configuration error: %v", err)
 	}
 
+	// Validated before migrations so that a configuration mistake fails fast.
+	mcpConfig, err := mcpserver.LoadConfig(os.Getenv)
+	if err != nil {
+		log.Fatalf("MCP configuration error: %v", err)
+	}
+
 	// Connect to database and run migrations
 	database.ConnectDatabase()
+
+	// MCP has its own listener and is off unless configured.
+	if mcpConfig != nil {
+		go func() {
+			log.Fatalf("Error running MCP server: %v", mcpserver.NewHTTPServer(*mcpConfig).ListenAndServe())
+		}()
+	}
 
 	// Create Gin router instance
 	r := gin.Default()

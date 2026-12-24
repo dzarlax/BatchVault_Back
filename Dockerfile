@@ -27,5 +27,8 @@ COPY --from=builder /app/JerkyVaultBackend .
 # Добавляем права на выполнение
 RUN chmod +x ./JerkyVaultBackend
 
+# Internal MCP listener, active only when MCP_* is configured
+EXPOSE 8081
+
 # Запускаем приложение
 CMD ["./JerkyVaultBackend"]

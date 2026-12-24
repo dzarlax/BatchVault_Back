@@ -49,6 +49,30 @@ Environment variables can be defined:
 1. Directly in the system
 2. In a `.env` file (which must not be committed to version control)
 
+## MCP server
+The backend can serve a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so that an AI assistant can work with one workspace. It is Streamable HTTP (stateless) at `/mcp` on its own port and is off unless configured.
+
+Tools: `find_clients`, `find_products`, `list_orders`, `get_order`, `create_client`, `create_order`, `update_order_status`. The `viewer` role can use only the read tools. The create tools require a `request_id`, so a retried call does not create a second record.
+
+| Variable | Meaning |
+|---|---|
+| `MCP_TOKEN_SHA256` | SHA-256 of the access token, 64 hex characters |
+| `MCP_USER_ID` | User the tools act as |
+| `MCP_WORKSPACE_ID` | Workspace the tools act in; the user must be a member |
+| `MCP_LISTEN_ADDR` | Optional listen address, default `:8081` |
+
+With none of these set MCP is disabled. A partial or invalid set stops startup.
+
+Generate a token and its hash locally, give the token to the MCP client and only the hash to the server:
+
+```bash
+TOKEN=$(openssl rand -hex 32)
+echo "$TOKEN"
+printf '%s' "$TOKEN" | shasum -a 256 | cut -d' ' -f1
+```
+
+The client sends `Authorization: Bearer <token>`. To rotate or revoke the token, change or remove the variable and restart; changing the user's password does not revoke it. Requests with an `Origin` header are rejected, bodies are limited to 1 MiB and the limit is 60 requests per minute. The listener has no TLS: keep port 8081 on an internal network and do not publish it.
+
 ## API Documentation
 API documentation is available via Swagger UI at: `http://localhost:8080/swagger/index.html`
 

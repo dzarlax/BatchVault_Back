@@ -76,29 +76,14 @@ func GetClients(c *gin.Context) {
 // @Failure 500 {object} map[string]string "Internal Server Error"
 // @Router /api/clients [post]
 func AddClient(c *gin.Context) {
-	userID := c.MustGet("userID").(uint)
-	workspaceID := c.MustGet("workspaceID").(uint)
-
 	var requestData models.ClientCreateDTO
 	if err := c.ShouldBindJSON(&requestData); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Create Client model from DTO
-	newClient := models.Client{
-		Name:        requestData.Name,
-		Surname:     requestData.Surname,
-		Telegram:    requestData.Telegram,
-		Instagram:   requestData.Instagram,
-		Phone:       requestData.Phone,
-		Address:     requestData.Address,
-		Source:      requestData.Source,
-		UserID:      userID,
-		WorkspaceID: &workspaceID,
-	}
-
-	if err := database.DB.Create(&newClient).Error; err != nil {
+	newClient, _, err := CreateClient(requestActor(c), requestData, false, nil)
+	if err != nil {
 		log.Printf("Failed to add client: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to add client"})
 		return
