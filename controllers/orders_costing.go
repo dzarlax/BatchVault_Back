@@ -48,6 +48,8 @@ type orderItemInput struct {
 	Quantity           int                        `json:"quantity"`
 	Price              *orderSalePrice            `json:"price" binding:"required" swaggertype:"number"`
 	CostPrice          *float64                   `json:"cost_price"`
+	// Set only by non-HTTP callers that want the current catalog price.
+	useCatalogPrice bool
 }
 type costedOrderInput struct {
 	ExpectedUpdatedAt *time.Time       `json:"expected_updated_at,omitempty"`
@@ -69,7 +71,7 @@ func validOrderInput(input *costedOrderInput, create bool) error {
 		return badCostInput("Invalid order status")
 	}
 	for _, row := range input.Items {
-		if row.ProductID == 0 || row.Quantity <= 0 || row.Price == nil {
+		if row.ProductID == 0 || row.Quantity <= 0 || (row.Price == nil && !row.useCatalogPrice) {
 			return badCostInput("Order items require a product, positive quantity and non-negative finite price")
 		}
 		if row.CostPrice != nil && (*row.CostPrice < 0 || math.IsNaN(*row.CostPrice) || math.IsInf(*row.CostPrice, 0)) {
@@ -162,57 +164,11 @@ func addCostedOrder(c *gin.Context) {
 		writeCostingError(c, err, "Invalid order")
 		return
 	}
-	workspaceID, userID := c.MustGet("workspaceID").(uint), c.MustGet("userID").(uint)
-	order := models.Order{ClientID: input.ClientID, Date: input.Date, Status: input.Status, Comment: input.Comment, UserID: userID, WorkspaceID: &workspaceID}
-	if order.Date.IsZero() {
-		order.Date = time.Now()
-	}
-	err := database.CostingTransaction(database.DB, false, func(tx *gorm.DB) error {
-		if err := validateOrderClient(tx, input.ClientID, workspaceID, 0); err != nil {
-			return err
-		}
-		ids, calculate := []uint{}, map[uint]bool{}
-		for _, row := range input.Items {
-			ids = append(ids, row.ProductID)
-			calculate[row.ProductID] = true
-		}
-		products, err := loadOrderProducts(tx, workspaceID, ids, calculate)
-		if err != nil {
-			return err
-		}
-		currency, err := referenceCurrency(tx, workspaceID)
-		if err != nil {
-			return err
-		}
-		items := []models.OrderItem{}
-		for _, row := range input.Items {
-			product, err := quotedProduct(tx, workspaceID, products[row.ProductID], row)
-			if err != nil {
-				return err
-			}
-			amount, snapshot, err := resolveNewOrderCost(product, row.CostPrice, false)
-			if err != nil {
-				return err
-			}
-			freezeReference(currency, snapshot, products[row.ProductID])
-			items = append(items, models.OrderItem{ProductID: row.ProductID, Quantity: row.Quantity, Price: float64(*row.Price), Cost_price: amount, CostSnapshot: snapshot, Configuration: row.Configuration})
-		}
-		if err := tx.Omit("Items", "Client", "User", "Workspace").Create(&order).Error; err != nil {
-			return err
-		}
-		for i := range items {
-			items[i].OrderID = order.ID
-		}
-		if err := tx.Create(&items).Error; err != nil {
-			return err
-		}
-		return tx.Preload("Client").Preload("Items").Preload("Items.Product").Preload("Items.Product.Package").Where("id = ? AND workspace_id = ?", order.ID, workspaceID).First(&order).Error
-	})
+	order, _, err := createOrder(requestActor(c), input, nil)
 	if err != nil {
 		writeCostingError(c, err, "Failed to create order")
 		return
 	}
-	dispatchOrderNotification(services.OrderEventCreated, order.ID, workspaceID)
 	c.JSON(http.StatusCreated, order)
 }
 

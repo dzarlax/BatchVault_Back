@@ -137,7 +137,6 @@ func UpdateOrderStatus(c *gin.Context) {
 	if !cookingWriteAllowed(c) {
 		return
 	}
-	workspaceID := c.MustGet("workspaceID").(uint)
 	orderID, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid order ID"})
@@ -162,36 +161,10 @@ func UpdateOrderStatus(c *gin.Context) {
 		return
 	}
 
-	changed := false
-	err = services.CookingOrderTransaction(database.DB, workspaceID, func(tx *gorm.DB) error {
-		if e := cookingOrderWriteError(tx, c.GetString("workspaceRole"), workspaceID, uint(orderID)); e != nil {
-			return e
-		}
-		changed = false
-		var order models.Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND workspace_id = ?", orderID, workspaceID).First(&order).Error; err != nil {
-			return err
-		}
-		if order.Status == requestBody.Status {
-			return nil
-		}
-		changed = true
-		order.Status = requestBody.Status
-		if err := tx.Omit("Items", "Client", "User", "Workspace").Save(&order).Error; err != nil {
-			return err
-		}
-		return services.SyncCookingOrder(tx, workspaceID, c.MustGet("userID").(uint), order.ID, order.Status, false)
-	})
-	if err != nil {
+	if _, err := ChangeOrderStatus(requestActor(c), uint(orderID), requestBody.Status); err != nil {
 		cookingFailure(c, err)
 		return
 	}
-	if !changed {
-		c.JSON(http.StatusOK, gin.H{"message": "Order status updated successfully"})
-		return
-	}
-
-	dispatchOrderNotification(orderNotificationType(requestBody.Status), uint(orderID), workspaceID)
 
 	c.JSON(http.StatusOK, gin.H{"message": "Order status updated successfully"})
 }
@@ -237,6 +210,10 @@ func DeleteOrder(c *gin.Context) {
 	dispatchOrderNotification(services.OrderEventCancelled, uint(orderID), workspaceID)
 
 	c.JSON(http.StatusOK, gin.H{"message": "Order deleted successfully"})
+}
+
+func requestActor(c *gin.Context) Actor {
+	return Actor{UserID: c.MustGet("userID").(uint), WorkspaceID: c.MustGet("workspaceID").(uint), Role: c.GetString("workspaceRole")}
 }
 
 var dispatchOrderNotification = func(eventType string, orderID uint, workspaceID uint) {

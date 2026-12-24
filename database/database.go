@@ -69,6 +69,7 @@ func ConnectDatabase() {
 		&models.Order{},
 		&models.OrderItem{},
 		&models.PushDevice{},
+		&models.MCPRequest{},
 	)
 
 	if err != nil {
