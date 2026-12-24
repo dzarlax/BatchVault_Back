@@ -1,6 +1,6 @@
 # Implementation plan — MCP server in the BatchVault backend
 
-**Revision 3 · In progress · Stages 1 and 2 approved 2026-12-24 · Stage 3 is a draft, not approved**
+**Revision 4 · In progress · Stages 1, 2 and 3 approved 2026-12-24**
 
 ## Goal, scope and acceptance
 
@@ -143,22 +143,23 @@ Delivered as a separate PR on top of stage 1. It moves these items out of the st
 - `plan_cooking` takes ready packages first, then loose product. It needs `COOKING_ENABLED=true`, otherwise it returns `cooking_disabled`.
 - Limits: the purchase list has base ingredients only, and raw ingredients already at home are unknown. Custom flavors cannot be chosen through MCP.
 
-## Stage 3 (proposal, not approved): tokens in profile settings
+## Stage 3 (amendment, revision 4): personal tokens
 
-Suggested by the user on 2026-12-24. Replaces the token, user and workspace variables, which have never been deployed.
+Requested by the user on 2026-12-24, who then clarified that the service is multi-tenant: every user has their own tokens, and a token reaches only its owner's data. Replaces the token, user and workspace variables, which have never been deployed.
 
-- **Storage:** a new `mcp_tokens` table with user, workspace, name, SHA-256 hash, creation, last use, expiry and revocation times. The token itself is shown once and never stored.
-- **API:** list, create and revoke under `/api/profile/mcp-tokens`, limited to the caller's own tokens. A token is bound to one workspace the caller belongs to.
-- **MCP:** the request token is looked up by hash; user, workspace and current role come from the database. The rate limit becomes per token, with a separate limit on failed attempts.
-- **Configuration:** one switch to turn the listener on, plus the optional listen address.
-- **Web:** a section in the profile page, in the frontend repository.
-- **Open decision:** who may create tokens. Tokens for other users make sense only if `/mcp` is reachable from the internet, which changes the current internal-only exposure.
+- **Storage:** `mcp_tokens` with user, workspace, name, SHA-256 hash, creation, expiry and last use times. Revoking deletes the row. The value is shown once.
+- **API:** `GET`, `POST` and `DELETE /api/profile/mcp-tokens`, limited to the caller's own tokens. The workspace must be one the caller belongs to. At most 10 tokens per user, lifetime up to 366 days or unlimited.
+- **MCP:** user, workspace and current role come from the token and the database on every request. The rate limit is per token.
+- **Configuration:** `MCP_ENABLED=true`, plus the optional listen address.
+- **Web:** a section in the profile page, hidden when the server does not offer MCP.
+- **Logs:** GORM no longer prints query values, which could contain client contacts.
+- **Exposure:** the listener stays internal. Before publishing it, a proxy must add TLS and a per-address limit for requests without a valid token.
 
 ## Approval and execution record
 
 - Approved by the user on 2026-12-24: revision 1, steps 1-4, commits on `claude/mcp-server`, push and a draft PR.
 - Added by the user on 2026-12-24: stage 2, items 1-3.
-- Stage 3 was suggested by the user on 2026-12-24; its scope is awaiting approval.
+- Stage 3 was approved by the user on 2026-12-24 with the log fix, then widened by the user from one person to all users.
 - Steps 1 and 2 were committed together: both rewrite the same functions.
 
 **Stage 1 results (2026-12-24)**
@@ -168,7 +169,7 @@ Suggested by the user on 2026-12-24. Replaces the token, user and workspace vari
 - The review found no critical defects. Fixed: JSON-RPC batches bypassing the rate limit, a 500 instead of 404 for a negative order ID in REST, unbounded prices, concurrent duplicate clients, unclear replay of a deleted result, empty names of archived products.
 - Additions to the plan: `has_more` in searches, a price and quantity ceiling in MCP, requests with an `Origin` header are refused.
 - Not run: connection through the MCP Gateway, anything on the server.
-- Known limitation, not introduced here: GORM's default logger can print client contacts in slow or failed queries.
+- Known limitation, not introduced here and fixed in stage 3: GORM's default logger can print client contacts in slow or failed queries.
 
 **Stage 2 results (2026-12-24)**
 
@@ -177,4 +178,9 @@ Suggested by the user on 2026-12-24. Replaces the token, user and workspace vari
 - Reviewed by a separate Opus agent. REST updates, workspace isolation and the viewer role were found sound. Fixed: one order with an outdated custom configuration made the whole `plan_cooking` call fail; replacing a line with the same product in one `update_order` call reused the old line or was refused; stock beyond 100 lots was left out without a warning. Tests were added for the gaps the review named.
 - Not run: Docker image build for this stage, connection through the MCP Gateway, anything on the server.
 
-Needs separate approval: merge (publishes a new production image), VPS configuration and token, deployment, adding the server to the MCP Gateway.
+**Stage 3 results (2026-12-24)**
+
+- Run and passed: `go vet`, the full test suite with PostgreSQL 18, race tests for the MCP package, and an end-to-end run of the real binary with two registered users: each token saw only its own workspace, revoking worked at once, and no token or contact appeared in the log.
+- Not run: Docker image build for this stage, connection through the MCP Gateway, anything on the server.
+
+Needs separate approval: merge (publishes a new production image), publishing `/mcp` to the internet, VPS configuration, deployment, adding the server to the MCP Gateway.

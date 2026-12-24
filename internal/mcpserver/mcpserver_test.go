@@ -2,8 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -22,7 +20,7 @@ import (
 	"mobile-backend-go/models"
 )
 
-const testToken = "test-token"
+var testToken = models.NewMCPTokenSecret()
 
 // Cyrillic "Anna Petrova", escaped because the repository is English only.
 const (
@@ -38,6 +36,7 @@ type shop struct {
 }
 
 type fixture struct {
+	token  models.MCPToken
 	user   models.User
 	own    shop
 	other  shop
@@ -62,7 +61,7 @@ func newFixture(t *testing.T) *fixture {
 		&models.Package{}, &models.Product{}, &models.ProductOption{},
 		&models.ProductCostComponent{}, &models.ProductAssortmentComponent{},
 		&models.Client{}, &models.Order{}, &models.OrderItem{},
-		&models.CookingSession{}, &models.CookingSessionIngredient{}, &models.MCPRequest{},
+		&models.CookingSession{}, &models.CookingSessionIngredient{}, &models.MCPRequest{}, &models.MCPToken{},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +74,10 @@ func newFixture(t *testing.T) *fixture {
 	f.own = newShop(t, f.user, "own", models.Client{Name: annaName, Surname: annaSurname, Telegram: "@anna_p", Phone: "+381 60 123-45-67", Address: "secret street"}, "Beef jerky")
 	f.other = newShop(t, f.user, "other", models.Client{Name: "Foreign", Surname: "Person"}, "Foreign jerky")
 
-	cfg := Config{TokenHash: sha256.Sum256([]byte(testToken)), UserID: f.user.ID, WorkspaceID: f.own.workspace.ID}
-	f.server = httptest.NewServer(newHandler(cfg, func() time.Time { return f.clock }))
+	hash, _ := models.HashMCPToken(testToken)
+	f.token = models.MCPToken{UserID: f.user.ID, WorkspaceID: f.own.workspace.ID, Name: "test", TokenHash: hash}
+	create(t, &f.token)
+	f.server = httptest.NewServer(newHandler(func() time.Time { return f.clock }))
 	t.Cleanup(f.server.Close)
 	return f
 }
@@ -105,19 +106,24 @@ func newShop(t *testing.T, user models.User, slug string, client models.Client, 
 	return s
 }
 
-type bearer struct{}
+type bearer string
 
-func (bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+testToken)
+	r.Header.Set("Authorization", "Bearer "+string(b))
 	return http.DefaultTransport.RoundTrip(r)
 }
 
 func (f *fixture) connect(t *testing.T) *mcp.ClientSession {
 	t.Helper()
+	return f.connectAs(t, testToken)
+}
+
+func (f *fixture) connectAs(t *testing.T, token string) *mcp.ClientSession {
+	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
-		Endpoint: f.server.URL + "/mcp", HTTPClient: &http.Client{Transport: bearer{}}, DisableStandaloneSSE: true, MaxRetries: -1,
+		Endpoint: f.server.URL + "/mcp", HTTPClient: &http.Client{Transport: bearer(token)}, DisableStandaloneSSE: true, MaxRetries: -1,
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +362,8 @@ func TestAuthentication(t *testing.T) {
 	good := "Bearer " + testToken
 	for name, header := range map[string]http.Header{
 		"missing":   {},
-		"wrong":     authHeader("Bearer nope"),
+		"wrong":     authHeader("Bearer " + models.NewMCPTokenSecret()),
+		"malformed": authHeader("Bearer nope"),
 		"scheme":    authHeader("Basic " + testToken),
 		"duplicate": authHeader(good, good),
 	} {
@@ -417,34 +424,63 @@ func TestRateLimit(t *testing.T) {
 }
 
 func TestLoadConfig(t *testing.T) {
-	sum := sha256.Sum256([]byte(testToken))
-	hash := hex.EncodeToString(sum[:])
-	load := func(env map[string]string) (*Config, error) {
-		return LoadConfig(func(key string) string { return env[key] })
+	load := func(enabled, addr string) (*Config, error) {
+		return LoadConfig(func(key string) string {
+			return map[string]string{"MCP_ENABLED": enabled, "MCP_LISTEN_ADDR": addr}[key]
+		})
 	}
-	if cfg, err := load(nil); cfg != nil || err != nil {
-		t.Fatalf("disabled: %v %v", cfg, err)
-	}
-	valid := map[string]string{"MCP_TOKEN_SHA256": hash, "MCP_USER_ID": "1", "MCP_WORKSPACE_ID": "2"}
-	cfg, err := load(valid)
-	if err != nil || cfg.TokenHash != sum || cfg.UserID != 1 || cfg.WorkspaceID != 2 || cfg.ListenAddr != ":8081" {
-		t.Fatalf("valid: %+v %v", cfg, err)
-	}
-	for key, value := range map[string]string{"MCP_TOKEN_SHA256": hash[:62], "MCP_USER_ID": "0", "MCP_WORKSPACE_ID": "-1"} {
-		for _, broken := range []string{value, ""} {
-			env := map[string]string{}
-			for k, v := range valid {
-				env[k] = v
-			}
-			env[key] = broken
-			if _, err := load(env); err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), hash[:62]) {
-				t.Fatalf("%s=%q: %v", key, broken, err)
-			}
+	for _, off := range []string{"", "false"} {
+		if cfg, err := load(off, ":9000"); cfg != nil || err != nil {
+			t.Fatalf("%q: %v %v", off, cfg, err)
 		}
 	}
-	if _, err := load(map[string]string{"MCP_LISTEN_ADDR": ":9000"}); err == nil {
-		t.Fatal("a listen address alone must be rejected")
+	for addr, want := range map[string]string{"": ":8081", ":9000": ":9000"} {
+		if cfg, err := load("true", addr); err != nil || cfg.ListenAddr != want {
+			t.Fatalf("%q: %+v %v", addr, cfg, err)
+		}
 	}
+	if _, err := load("yes", ""); err == nil {
+		t.Fatal("an unknown value must be rejected")
+	}
+}
+
+func TestTokenLifecycle(t *testing.T) {
+	f := newFixture(t)
+	header := authHeader("Bearer " + testToken)
+	status := func(want int, when string) {
+		t.Helper()
+		if res := f.post(t, ping, header); res.StatusCode != want {
+			t.Fatalf("%s: status %d", when, res.StatusCode)
+		}
+	}
+	update := func(column string, value any) {
+		t.Helper()
+		if err := database.DB.Model(&f.token).Update(column, value).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	status(http.StatusOK, "active")
+	var saved models.MCPToken
+	if err := database.DB.First(&saved, f.token.ID).Error; err != nil || saved.LastUsedAt == nil || !saved.LastUsedAt.Equal(f.clock) {
+		t.Fatalf("token = %+v err = %v", saved, err)
+	}
+	update("expires_at", f.clock.Add(time.Hour))
+	status(http.StatusOK, "before expiry")
+	f.clock = f.clock.Add(time.Hour)
+	status(http.StatusUnauthorized, "expired")
+	update("expires_at", nil)
+	// The user belongs to both workspaces; the token opens only its own.
+	if text := ok(t, f.connect(t), "find_clients", map[string]any{"query": ""}, nil); strings.Contains(text, "Foreign") {
+		t.Fatalf("leaked: %s", text)
+	}
+	// A token does not outlive its user's membership.
+	update("user_id", f.user.ID+1)
+	status(http.StatusForbidden, "not a member")
+	update("user_id", f.user.ID)
+	if err := database.DB.Delete(&f.token).Error; err != nil {
+		t.Fatal(err)
+	}
+	status(http.StatusUnauthorized, "revoked")
 }
 
 func TestSearchReportsMoreResults(t *testing.T) {
@@ -473,7 +509,7 @@ func TestBatchIsRejected(t *testing.T) {
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
-	response, err := bearer{}.RoundTrip(r)
+	response, err := bearer(testToken).RoundTrip(r)
 	if err != nil {
 		t.Fatal(err)
 	}

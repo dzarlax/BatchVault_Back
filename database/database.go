@@ -31,7 +31,7 @@ func ConnectDatabase() {
 	// if err != nil {
 	//     log.Fatal("Failed to connect to database: ", err)
 	// }
-	database, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	database, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: newLogger(os.Stdout)})
 	if err != nil {
 		log.Fatal("Failed to connect to database: ", err)
 	}
@@ -70,6 +70,7 @@ func ConnectDatabase() {
 		&models.OrderItem{},
 		&models.PushDevice{},
 		&models.MCPRequest{},
+		&models.MCPToken{},
 	)
 
 	if err != nil {
