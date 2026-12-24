@@ -174,5 +174,7 @@ Suggested by the user on 2026-12-24. Replaces the token, user and workspace vari
 
 - Implemented by the lead. The contracts above were written down together with the code, not before it.
 - Run and passed: `go vet`, the full test suite with PostgreSQL 18, race tests for the MCP package.
+- Reviewed by a separate Opus agent. REST updates, workspace isolation and the viewer role were found sound. Fixed: one order with an outdated custom configuration made the whole `plan_cooking` call fail; replacing a line with the same product in one `update_order` call reused the old line or was refused; stock beyond 100 lots was left out without a warning. Tests were added for the gaps the review named.
+- Not run: Docker image build for this stage, connection through the MCP Gateway, anything on the server.
 
 Needs separate approval: merge (publishes a new production image), VPS configuration and token, deployment, adding the server to the MCP Gateway.

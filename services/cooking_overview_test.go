@@ -75,6 +75,57 @@ func TestCookingOverview(t *testing.T) {
 	}
 }
 
+func TestCookingOverviewIsolatesBadConfiguration(t *testing.T) {
+	s, _ := cookingStoreFixture(t, false)
+	cfg := &models.OrderConfiguration{Version: 1, Portions: []models.OrderPortion{{RecipeID: 1, Grams: "50", Count: 3}}}
+	item := models.OrderItem{ID: 6, OrderID: 106, ProductID: 104, Quantity: 1, Price: 10, Configuration: cfg,
+		CostSnapshot: &models.CostSnapshot{Provenance: &models.CostProvenance{Package: models.CostProvenancePackage{ID: 99999}}}}
+	if e := s.DB.Omit("Order", "Product").Create(&item).Error; e != nil {
+		t.Fatal(e)
+	}
+	out, e := s.Overview(nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(out.OrderIDs) != 2 || len(out.Blocked) != 1 || out.Blocked[0].OrderID != 106 || out.Blocked[0].Code != "package_changed" {
+		t.Fatalf("orders = %v blocked = %+v", out.OrderIDs, out.Blocked)
+	}
+	if _, e = s.Overview([]uint{104, 104}); e == nil {
+		t.Fatal("duplicate order IDs accepted")
+	}
+}
+
+func TestCookingOverviewLimits(t *testing.T) {
+	s, _ := cookingStoreFixture(t, false)
+	for i := range overviewOrderLimit {
+		if e := s.DB.Create(&models.Order{ID: uint(1000 + i), Status: "new", ClientID: 1, UserID: 1, WorkspaceID: &s.WorkspaceID}).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	out, e := s.Overview(nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !out.More || len(out.OrderIDs)+len(out.Blocked) != overviewOrderLimit {
+		t.Fatalf("more = %v planned = %d blocked = %d", out.More, len(out.OrderIDs), len(out.Blocked))
+	}
+
+	// Demand is 700 g, so 110 lots of 1 g are all usable.
+	for range 110 {
+		lot := models.CookingStockLot{WorkspaceID: s.WorkspaceID, Kind: "bulk", RecipeID: 1, Name: "Classic", Quantity: "1", Reserved: "0", Unit: "g"}
+		if e := s.DB.Create(&lot).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	out, e = s.Overview([]uint{104, 105, 106})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !out.StockLimited || len(out.StockUses) != 100 {
+		t.Fatalf("limited = %v uses = %d", out.StockLimited, len(out.StockUses))
+	}
+}
+
 func TestCookingOverviewReportsActiveRuns(t *testing.T) {
 	s, _ := cookingStoreFixture(t, false)
 	run := storeRun(t, s)

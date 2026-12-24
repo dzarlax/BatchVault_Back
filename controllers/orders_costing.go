@@ -50,6 +50,8 @@ type orderItemInput struct {
 	CostPrice          *float64                   `json:"cost_price"`
 	// Set only by non-HTTP callers that want the current catalog price.
 	useCatalogPrice bool
+	// Never pair this row with a saved line of the same product.
+	newLine bool
 }
 type costedOrderInput struct {
 	ExpectedUpdatedAt *time.Time       `json:"expected_updated_at,omitempty"`
@@ -254,7 +256,7 @@ func updateOrder(actor Actor, id uint, input costedOrderInput) error {
 			candidate := pendingOrderItem{input: row}
 			if row.ID != 0 {
 				candidate.saved = byID[row.ID]
-			} else {
+			} else if !row.newLine {
 				available := []*models.OrderItem{}
 				for _, saved := range byProduct[row.ProductID] {
 					if !used[saved.ID] {

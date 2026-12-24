@@ -52,8 +52,21 @@ func TestUpdateOrder(t *testing.T) {
 		fails(t, s, "update_order", edit(change), want)
 	}
 	ok(t, s, "update_order", edit(map[string]any{"remove_line_ids": []uint{first}, "comment": ""}), &got)
-	if len(got.Lines) != 1 || got.Lines[0].LineID != second || got.Comment != "" || got.Total != 20 {
+	if len(got.Lines) != 1 || got.Lines[0].LineID != second || got.Comment != "" || got.Total != 20 || got.Date != "2026-02-10" {
 		t.Fatalf("order = %+v", got)
+	}
+
+	// Replacing a line with the same product makes a new line at the current cost.
+	if err := database.DB.Model(&pork).Update("cost", 9).Error; err != nil {
+		t.Fatal(err)
+	}
+	ok(t, s, "update_order", edit(map[string]any{"remove_line_ids": []uint{second}, "add_lines": []map[string]any{{"product_id": pork.ID, "quantity": 2}}}), &got)
+	if len(got.Lines) != 1 || got.Lines[0].LineID == second || got.Lines[0].Quantity != 2 {
+		t.Fatalf("order = %+v", got)
+	}
+	var replaced models.OrderItem
+	if err := database.DB.First(&replaced, got.Lines[0].LineID).Error; err != nil || replaced.Cost_price != 9 {
+		t.Fatalf("replaced line = %+v err = %v", replaced, err)
 	}
 }
 
@@ -129,8 +142,9 @@ func TestPlanCooking(t *testing.T) {
 	if len(plan.BlockedOrders) != 1 || plan.BlockedOrders[0].OrderID != f.own.order.ID {
 		t.Fatalf("blocked = %s", text)
 	}
+	create(t, &models.OrderItem{OrderID: f.other.order.ID, ProductID: f.other.product.ID, Quantity: 1, Price: 1})
 	text = ok(t, s, "plan_cooking", map[string]any{"order_ids": []uint{f.other.order.ID}}, &plan)
-	if len(plan.OrderIDs) != 0 || strings.Contains(text, "Foreign") {
+	if len(plan.OrderIDs) != 0 || len(plan.BlockedOrders) != 1 || plan.BlockedOrders[0].Code != "not_found" || strings.Contains(text, "Foreign") {
 		t.Fatalf("foreign plan = %s", text)
 	}
 }

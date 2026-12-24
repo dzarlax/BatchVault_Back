@@ -78,6 +78,9 @@ func planCooking(_ context.Context, s session, in planCookingInput) (planCooking
 		})
 		out.Warnings = append(out.Warnings, issueTexts(f)...)
 	}
+	if overview.StockLimited {
+		out.Warnings = append(out.Warnings, "More free stock exists than one plan can count, so the amounts to cook and buy may be too high")
+	}
 	for _, use := range overview.StockUses {
 		lot := overview.Lots[use.LotID]
 		out.StockToUse = append(out.StockToUse, stockChoice{Name: lot.Name, Kind: lot.Kind, Quantity: use.Quantity, Unit: lot.Unit})

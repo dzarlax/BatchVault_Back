@@ -395,6 +395,8 @@ func TestViewerIsReadOnly(t *testing.T) {
 	fails(t, s, "create_client", map[string]any{"request_id": "a", "name": "x", "surname": "y"}, "read_only")
 	fails(t, s, "create_order", f.orderArgs("b", f.own.client.ID, f.own.product.ID), "read_only")
 	fails(t, s, "update_order_status", map[string]any{"order_id": f.own.order.ID, "status": "ready"}, "read_only")
+	fails(t, s, "update_client", map[string]any{"client_id": f.own.client.ID, "phone": "1"}, "read_only")
+	fails(t, s, "update_order", map[string]any{"order_id": f.own.order.ID, "expected_updated_at": f.own.order.UpdatedAt, "comment": "x"}, "read_only")
 }
 
 func TestRateLimit(t *testing.T) {

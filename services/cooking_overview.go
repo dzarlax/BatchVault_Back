@@ -28,6 +28,8 @@ type CookingOverview struct {
 	StockUses  []models.CookingStockUse
 	Lots       map[uint]models.CookingStockLot
 	ActiveRuns []CookingOverviewRun
+	// StockLimited means more free stock exists than one plan can use.
+	StockLimited bool
 }
 
 // Overview plans the given orders, or all new and in-progress ones, without saving
@@ -67,6 +69,9 @@ func (s CookingService) Overview(orderIDs []uint) (CookingOverview, error) {
 				return err
 			}
 		}
+		if len(input.StockUses) == overviewOrderLimit {
+			_, out.StockLimited = nextStockUse(quote.StockOptions, input.StockUses, out.Lots)
+		}
 		out.Plan, out.StockUses = quote.Plan, input.StockUses
 		return s.overviewRuns(tx, quote.ActiveRuns, input.OrderIDs, &out)
 	})
@@ -78,7 +83,15 @@ func (s CookingService) planUnblocked(tx *gorm.DB, input *models.CookingPlanInpu
 		quote, err := s.loadPlan(tx, *input)
 		var blockers *CookingBlockers
 		if !errors.As(err, &blockers) {
-			return quote, err
+			var calculation *CookingCalculationError
+			if !errors.As(err, &calculation) || calculation.Code == "too_many_rows" || calculation.Code == "invalid_order" {
+				return quote, err
+			}
+			found, findErr := s.findBlockers(tx, *input)
+			if findErr != nil {
+				return quote, findErr
+			}
+			blockers = &CookingBlockers{Issues: found}
 		}
 		blocked := map[uint]bool{}
 		for _, issue := range blockers.Issues {
@@ -99,6 +112,24 @@ func (s CookingService) planUnblocked(tx *gorm.DB, input *models.CookingPlanInpu
 		input.OrderIDs = remaining
 	}
 	return cookingQuote{}, nil
+}
+
+// findBlockers plans orders one by one to find those behind an error without an order ID.
+func (s CookingService) findBlockers(tx *gorm.DB, input models.CookingPlanInput) ([]CookingBlocker, error) {
+	var found []CookingBlocker
+	for _, id := range input.OrderIDs {
+		one := input
+		one.OrderIDs = []uint{id}
+		_, err := s.loadPlan(tx, one)
+		var calculation *CookingCalculationError
+		if errors.As(err, &calculation) {
+			issue := models.CookingIssue{Code: calculation.Code, Field: calculation.Field, Message: calculation.Message}
+			found = append(found, CookingBlocker{CookingIssue: issue, Action: "review_order", OrderID: id})
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
 }
 
 // nextStockUse prefers ready packages over loose product.

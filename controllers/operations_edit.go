@@ -89,7 +89,7 @@ func PatchOrder(actor Actor, orderID uint, patch OrderPatch) error {
 		input.Items = append(input.Items, row)
 	}
 	for _, line := range patch.Add {
-		row := orderItemInput{ProductID: line.ProductID, Quantity: line.Quantity}
+		row := orderItemInput{ProductID: line.ProductID, Quantity: line.Quantity, newLine: true}
 		var product models.Product
 		if err := database.DB.Select("id", "price").Where("id = ? AND workspace_id = ?", line.ProductID, actor.WorkspaceID).Take(&product).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
