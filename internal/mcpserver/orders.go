@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -102,16 +103,19 @@ func listOrders(ctx context.Context, s session, in listOrdersInput) (listOrdersO
 }
 
 type orderLine struct {
+	LineID      uint    `json:"line_id"`
 	ProductID   uint    `json:"product_id"`
 	ProductName string  `json:"product_name"`
 	Quantity    int     `json:"quantity"`
 	Price       float64 `json:"price" jsonschema:"sale price of one unit"`
 	LineTotal   float64 `json:"line_total"`
+	Customized  bool    `json:"customized" jsonschema:"true when portions or flavors were chosen for this line; create_order and update_order cannot reproduce that choice"`
 }
 
 type orderView struct {
 	ID             uint        `json:"id"`
 	Date           string      `json:"date"`
+	UpdatedAt      string      `json:"updated_at" jsonschema:"pass to update_order as expected_updated_at"`
 	Status         string      `json:"status"`
 	Comment        string      `json:"comment"`
 	ClientID       uint        `json:"client_id"`
@@ -135,27 +139,38 @@ func getOrder(ctx context.Context, s session, in getOrderInput) (orderView, erro
 	if err != nil {
 		return orderView{}, err
 	}
+	return viewOrder(ctx, s, order)
+}
+
+func viewOrder(ctx context.Context, s session, order models.Order) (orderView, error) {
 	view := orderView{
-		ID: order.ID, Date: order.Date.UTC().Format(dateLayout), Status: order.Status, Comment: order.Comment,
+		ID: order.ID, Date: order.Date.UTC().Format(dateLayout), UpdatedAt: order.UpdatedAt.Format(time.RFC3339Nano), Status: order.Status, Comment: order.Comment,
 		ClientID: order.ClientID, ClientName: clientName(order.Client), Currency: s.currency,
-		Lines: []orderLine{}, Total: orderTotal(order.Items),
+		Total: orderTotal(order.Items),
 	}
 	if order.Client.ID == 0 {
 		var archived int64
 		err := database.DB.WithContext(ctx).Unscoped().Model(&models.Client{}).
-			Where("id = ? AND workspace_id = ? AND deleted_at IS NOT NULL", order.ClientID, workspaceID).Count(&archived).Error
+			Where("id = ? AND workspace_id = ? AND deleted_at IS NOT NULL", order.ClientID, s.actor.WorkspaceID).Count(&archived).Error
 		if err != nil {
 			return orderView{}, err
 		}
 		view.ClientArchived = archived > 0
 	}
-	for _, item := range order.Items {
-		view.Lines = append(view.Lines, orderLine{
+	view.Lines = viewLines(order.Items)
+	return view, nil
+}
+
+func viewLines(items []models.OrderItem) []orderLine {
+	lines := []orderLine{}
+	for _, item := range items {
+		lines = append(lines, orderLine{
+			LineID: item.ID, Customized: item.Configuration != nil,
 			ProductID: item.ProductID, ProductName: productName(item), Quantity: item.Quantity,
 			Price: item.Price, LineTotal: money(item.Price * float64(item.Quantity)),
 		})
 	}
-	return view, nil
+	return lines
 }
 
 // productName falls back to the name saved with the order when the product was archived.
@@ -164,6 +179,13 @@ func productName(item models.OrderItem) string {
 		return item.CostSnapshot.Provenance.ProductName
 	}
 	return item.Product.Name
+}
+
+func checkAmounts(quantity *int, price *float64) error {
+	if (quantity != nil && *quantity > maxQuantity) || (price != nil && *price > maxPrice) {
+		return invalidArgument("quantity must not exceed %d and price must not exceed %.0f", maxQuantity, maxPrice)
+	}
+	return nil
 }
 
 type newLineInput struct {
@@ -202,8 +224,8 @@ func createOrder(ctx context.Context, s session, in createOrderInput) (createOrd
 	}
 	order := controllers.NewOrder{ClientID: in.ClientID, Date: date, Comment: in.Comment}
 	for _, line := range in.Lines {
-		if line.Quantity > maxQuantity || (line.Price != nil && *line.Price > maxPrice) {
-			return out, invalidArgument("quantity must not exceed %d and price must not exceed %.0f", maxQuantity, maxPrice)
+		if err := checkAmounts(&line.Quantity, line.Price); err != nil {
+			return out, err
 		}
 		order.Lines = append(order.Lines, controllers.NewOrderLine{ProductID: line.ProductID, Quantity: line.Quantity, Price: line.Price})
 	}

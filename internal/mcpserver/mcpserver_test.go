@@ -187,11 +187,11 @@ func TestListTools(t *testing.T) {
 		if a == nil || a.OpenWorldHint == nil || *a.OpenWorldHint {
 			t.Fatalf("%s: annotations %+v", tool.Name, a)
 		}
-		read := strings.HasPrefix(tool.Name, "find_") || tool.Name == "list_orders" || tool.Name == "get_order"
+		read := strings.HasPrefix(tool.Name, "find_") || strings.HasPrefix(tool.Name, "get_") || tool.Name == "list_orders" || tool.Name == "plan_cooking"
 		if a.ReadOnlyHint != read {
 			t.Fatalf("%s: readOnlyHint=%v", tool.Name, a.ReadOnlyHint)
 		}
-		if !read && (!a.IdempotentHint || a.DestructiveHint == nil || *a.DestructiveHint != (tool.Name == "update_order_status")) {
+		if !read && (a.IdempotentHint == (tool.Name == "update_order") || a.DestructiveHint == nil || *a.DestructiveHint != strings.HasPrefix(tool.Name, "update_")) {
 			t.Fatalf("%s: annotations %+v", tool.Name, a)
 		}
 	}

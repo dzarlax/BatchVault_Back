@@ -242,9 +242,9 @@ Optional (for .env file):
 
 ## MCP Server
 
-`internal/mcpserver` serves client and order tools over MCP (Streamable HTTP, stateless) at `/mcp` on a separate listener (default `:8081`, internal only). It is enabled by `MCP_TOKEN_SHA256`, `MCP_USER_ID` and `MCP_WORKSPACE_ID` (plus optional `MCP_LISTEN_ADDR`); a partial set stops startup. See the README for token setup.
+`internal/mcpserver` serves client, order and cooking plan tools over MCP (Streamable HTTP, stateless) at `/mcp` on a separate listener (default `:8081`, internal only). It is enabled by `MCP_TOKEN_SHA256`, `MCP_USER_ID` and `MCP_WORKSPACE_ID` (plus optional `MCP_LISTEN_ADDR`); a partial set stops startup. See the README for token setup.
 
-- Writes go through the shared operations in `controllers/operations.go`, so REST and MCP behave the same; do not write business data directly from the MCP package.
+- Writes go through the shared operations in `controllers/operations.go` and `controllers/operations_edit.go`, so REST and MCP behave the same; do not write business data directly from the MCP package.
 - Scope every query, including preloads, by the actor's workspace.
 - Never log tool arguments, contacts, the token or its hash.
 

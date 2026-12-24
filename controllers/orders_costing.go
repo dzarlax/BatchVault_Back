@@ -197,10 +197,28 @@ func updateCostedOrder(c *gin.Context) {
 		writeCostingError(c, err, "Invalid order")
 		return
 	}
-	workspaceID := c.MustGet("workspaceID").(uint)
+	err = updateOrder(requestActor(c), id, input)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(404, gin.H{"error": "Order not found"})
+		return
+	}
+	if err != nil {
+		writeCostingError(c, err, "Failed to update order")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Order updated successfully"})
+}
+
+func errOrderChanged() error {
+	return costConflict("order_changed", "This order changed. Review the latest order before saving")
+}
+
+// updateOrder expects input already checked by validOrderInput.
+func updateOrder(actor Actor, id uint, input costedOrderInput) error {
+	workspaceID := actor.WorkspaceID
 	transition := false
-	err = services.CookingOrderTransaction(database.DB, workspaceID, func(tx *gorm.DB) error {
-		if e := cookingOrderWriteError(tx, c.GetString("workspaceRole"), workspaceID, id); e != nil {
+	err := services.CookingOrderTransaction(database.DB, workspaceID, func(tx *gorm.DB) error {
+		if e := cookingOrderWriteError(tx, actor.Role, workspaceID, id); e != nil {
 			return e
 		}
 		transition = false
@@ -209,7 +227,7 @@ func updateCostedOrder(c *gin.Context) {
 			return err
 		}
 		if input.ExpectedUpdatedAt != nil && !input.ExpectedUpdatedAt.Equal(order.UpdatedAt) {
-			return costConflict("order_changed", "This order changed. Review the latest order before saving")
+			return errOrderChanged()
 		}
 		if err := validateOrderClient(tx, input.ClientID, workspaceID, order.ClientID); err != nil {
 			return err
@@ -364,20 +382,15 @@ func updateCostedOrder(c *gin.Context) {
 		if err := tx.Where("order_id = ? AND id NOT IN ?", order.ID, kept).Delete(&models.OrderItem{}).Error; err != nil {
 			return err
 		}
-		return services.SyncCookingOrder(tx, workspaceID, c.MustGet("userID").(uint), order.ID, order.Status, false)
+		return services.SyncCookingOrder(tx, workspaceID, actor.UserID, order.ID, order.Status, false)
 	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(404, gin.H{"error": "Order not found"})
-		return
-	}
 	if err != nil {
-		writeCostingError(c, err, "Failed to update order")
-		return
+		return err
 	}
 	if transition {
 		dispatchOrderNotification(orderNotificationType(input.Status), id, workspaceID)
 	}
-	c.JSON(http.StatusOK, gin.H{"message": "Order updated successfully"})
+	return nil
 }
 
 func snapshotWithProvenance(product models.Product, source string, amount float64, estimate *models.CostEstimate) *models.CostSnapshot {

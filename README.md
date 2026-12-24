@@ -52,7 +52,7 @@ Environment variables can be defined:
 ## MCP server
 The backend can serve a [Model Context Protocol](https://modelcontextprotocol.io) endpoint so that an AI assistant can work with one workspace. It is Streamable HTTP (stateless) at `/mcp` on its own port and is off unless configured.
 
-Tools: `find_clients`, `find_products`, `list_orders`, `get_order`, `create_client`, `create_order`, `update_order_status`. The `viewer` role can use only the read tools. The create tools require a `request_id`, so a retried call does not create a second record.
+Tools: `find_clients`, `find_products`, `list_orders`, `get_order`, `create_client`, `create_order`, `update_order_status`, `get_client`, `update_client`, `update_order`, `plan_cooking`. The `viewer` role can use only the read tools. The create tools require a `request_id`, so a retried call does not create a second record. `update_order` requires the `updated_at` value from `get_order` and is refused if the order changed since. `plan_cooking` needs `COOKING_ENABLED=true` and saves nothing.
 
 | Variable | Meaning |
 |---|---|
