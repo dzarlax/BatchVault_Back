@@ -187,11 +187,11 @@ func TestListTools(t *testing.T) {
 		if a == nil || a.OpenWorldHint == nil || *a.OpenWorldHint {
 			t.Fatalf("%s: annotations %+v", tool.Name, a)
 		}
-		read := strings.HasPrefix(tool.Name, "find_") || tool.Name == "list_orders" || tool.Name == "get_order"
+		read := strings.HasPrefix(tool.Name, "find_") || strings.HasPrefix(tool.Name, "get_") || tool.Name == "list_orders" || tool.Name == "plan_cooking"
 		if a.ReadOnlyHint != read {
 			t.Fatalf("%s: readOnlyHint=%v", tool.Name, a.ReadOnlyHint)
 		}
-		if !read && (!a.IdempotentHint || a.DestructiveHint == nil || *a.DestructiveHint != (tool.Name == "update_order_status")) {
+		if !read && (a.IdempotentHint == (tool.Name == "update_order") || a.DestructiveHint == nil || *a.DestructiveHint != strings.HasPrefix(tool.Name, "update_")) {
 			t.Fatalf("%s: annotations %+v", tool.Name, a)
 		}
 	}
@@ -395,6 +395,8 @@ func TestViewerIsReadOnly(t *testing.T) {
 	fails(t, s, "create_client", map[string]any{"request_id": "a", "name": "x", "surname": "y"}, "read_only")
 	fails(t, s, "create_order", f.orderArgs("b", f.own.client.ID, f.own.product.ID), "read_only")
 	fails(t, s, "update_order_status", map[string]any{"order_id": f.own.order.ID, "status": "ready"}, "read_only")
+	fails(t, s, "update_client", map[string]any{"client_id": f.own.client.ID, "phone": "1"}, "read_only")
+	fails(t, s, "update_order", map[string]any{"order_id": f.own.order.ID, "expected_updated_at": f.own.order.UpdatedAt, "comment": "x"}, "read_only")
 }
 
 func TestRateLimit(t *testing.T) {

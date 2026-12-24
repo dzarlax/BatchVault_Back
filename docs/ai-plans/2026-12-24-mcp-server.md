@@ -1,6 +1,6 @@
 # Implementation plan — MCP server in the BatchVault backend
 
-**Revision 2 · In progress · Stage 1 approved 2026-12-24, stage 2 added by the user the same day**
+**Revision 3 · In progress · Stages 1 and 2 approved 2026-12-24 · Stage 3 is a draft, not approved**
 
 ## Goal, scope and acceptance
 
@@ -131,12 +131,34 @@ Delivered as a separate PR on top of stage 1. It moves these items out of the st
 2. **What to cook:** a read-only summary of open orders, available stock, shortages and the purchase list, taken from existing backend calculations. Nothing is reserved or saved.
 3. **Edit a client and see their order history**, so a previous order can be repeated through `create_order`.
 
-Exact tool contracts are recorded here before stage 2 code is written.
+| Tool | Kind | Contract |
+|---|---|---|
+| `get_client` | read | Client with contacts, address and source, the number of all orders, and the latest orders with lines (5 by default, 20 at most) |
+| `update_client` | write | Changes only the given fields. An empty string clears an optional field; name and surname cannot be empty |
+| `update_order` | write | Changes the date, comment and lines; everything not mentioned stays. Lines are addressed by `line_id`. `expected_updated_at` from `get_order` is required, and a stale value returns `order_changed` |
+| `plan_cooking` | read | New and in-progress orders (at most 100, oldest first) or the given ones, which may be ready. Returns needed and remaining finished weight per flavor, free stock counted, base ingredients to buy, active cooking runs and orders that cannot be planned |
+
+- `get_order` and `create_order` also return `updated_at`, `line_id` and `customized`.
+- `update_order` needs no `request_id`: repeating it fails on `expected_updated_at`, so a product is never added twice.
+- `plan_cooking` takes ready packages first, then loose product. It needs `COOKING_ENABLED=true`, otherwise it returns `cooking_disabled`.
+- Limits: the purchase list has base ingredients only, and raw ingredients already at home are unknown. Custom flavors cannot be chosen through MCP.
+
+## Stage 3 (proposal, not approved): tokens in profile settings
+
+Suggested by the user on 2026-12-24. Replaces the token, user and workspace variables, which have never been deployed.
+
+- **Storage:** a new `mcp_tokens` table with user, workspace, name, SHA-256 hash, creation, last use, expiry and revocation times. The token itself is shown once and never stored.
+- **API:** list, create and revoke under `/api/profile/mcp-tokens`, limited to the caller's own tokens. A token is bound to one workspace the caller belongs to.
+- **MCP:** the request token is looked up by hash; user, workspace and current role come from the database. The rate limit becomes per token, with a separate limit on failed attempts.
+- **Configuration:** one switch to turn the listener on, plus the optional listen address.
+- **Web:** a section in the profile page, in the frontend repository.
+- **Open decision:** who may create tokens. Tokens for other users make sense only if `/mcp` is reachable from the internet, which changes the current internal-only exposure.
 
 ## Approval and execution record
 
 - Approved by the user on 2026-12-24: revision 1, steps 1-4, commits on `claude/mcp-server`, push and a draft PR.
 - Added by the user on 2026-12-24: stage 2, items 1-3.
+- Stage 3 was suggested by the user on 2026-12-24; its scope is awaiting approval.
 - Steps 1 and 2 were committed together: both rewrite the same functions.
 
 **Stage 1 results (2026-12-24)**
@@ -147,5 +169,12 @@ Exact tool contracts are recorded here before stage 2 code is written.
 - Additions to the plan: `has_more` in searches, a price and quantity ceiling in MCP, requests with an `Origin` header are refused.
 - Not run: connection through the MCP Gateway, anything on the server.
 - Known limitation, not introduced here: GORM's default logger can print client contacts in slow or failed queries.
+
+**Stage 2 results (2026-12-24)**
+
+- Implemented by the lead. The contracts above were written down together with the code, not before it.
+- Run and passed: `go vet`, the full test suite with PostgreSQL 18, race tests for the MCP package.
+- Reviewed by a separate Opus agent. REST updates, workspace isolation and the viewer role were found sound. Fixed: one order with an outdated custom configuration made the whole `plan_cooking` call fail; replacing a line with the same product in one `update_order` call reused the old line or was refused; stock beyond 100 lots was left out without a warning. Tests were added for the gaps the review named.
+- Not run: Docker image build for this stage, connection through the MCP Gateway, anything on the server.
 
 Needs separate approval: merge (publishes a new production image), VPS configuration and token, deployment, adding the server to the MCP Gateway.
