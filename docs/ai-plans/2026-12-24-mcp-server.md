@@ -149,7 +149,7 @@ Requested by the user on 2026-12-24, who then clarified that the service is mult
 
 - **Storage:** `mcp_tokens` with user, workspace, name, SHA-256 hash, creation, expiry and last use times. Revoking deletes the row. The value is shown once.
 - **API:** `GET`, `POST` and `DELETE /api/profile/mcp-tokens`, limited to the caller's own tokens. The workspace must be one the caller belongs to. At most 10 tokens per user, lifetime up to 366 days or unlimited.
-- **MCP:** user, workspace and current role come from the token and the database on every request. The rate limit is per token.
+- **MCP:** user, workspace and current role come from the token and the database on every request. The rate limit and `request_id` are per user.
 - **Configuration:** `MCP_ENABLED=true`, plus the optional listen address.
 - **Web:** a section in the profile page, hidden when the server does not offer MCP.
 - **Logs:** GORM no longer prints query values, which could contain client contacts.
@@ -181,6 +181,9 @@ Requested by the user on 2026-12-24, who then clarified that the service is mult
 **Stage 3 results (2026-12-24)**
 
 - Run and passed: `go vet`, the full test suite with PostgreSQL 18, race tests for the MCP package, and an end-to-end run of the real binary with two registered users: each token saw only its own workspace, revoking worked at once, and no token or contact appeared in the log.
-- Not run: Docker image build for this stage, connection through the MCP Gateway, anything on the server.
+- Reviewed by a separate Opus agent: no access across tenants was found. Fixed: `request_id` shared between users of one workspace, query values still logged by `Scan`, the token limit under parallel requests, a rate limit that a new token reset, the name of a left workspace shown in the list, unclear errors for bad input, and the web section vanishing when the list fails to load. Tests now cover stock isolation.
+- Left as is: a token works again if a removed member is added back. Membership cannot be managed through the API yet.
+- The Docker image builds.
+- Not run: connection through the MCP Gateway, anything on the server.
 
 Needs separate approval: merge (publishes a new production image), publishing `/mcp` to the internet, VPS configuration, deployment, adding the server to the MCP Gateway.

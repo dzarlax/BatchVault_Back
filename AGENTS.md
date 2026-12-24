@@ -248,6 +248,7 @@ Optional (for .env file):
 
 - Writes go through the shared operations in `controllers/operations.go` and `controllers/operations_edit.go`, so REST and MCP behave the same; do not write business data directly from the MCP package.
 - Scope every query, including preloads, by the actor's workspace. `TestTokensSeparateTenants` must cover every new tool.
+- Use `Find`, not `Scan`, for queries with parameters: GORM logs `Scan` values.
 - Never log tool arguments, contacts, the token or its hash.
 
 ## Conventions

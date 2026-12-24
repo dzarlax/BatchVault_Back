@@ -18,6 +18,10 @@ func TestLoggerHidesQueryValues(t *testing.T) {
 	if err := db.Exec("UPDATE missing_table SET phone = ?", "private-phone").Error; err == nil {
 		t.Fatal("query must fail")
 	}
+	type row struct{ Phone string }
+	if err := db.Raw("SELECT phone FROM missing_table WHERE phone = ?", "private-phone").Find(&[]row{}).Error; err == nil {
+		t.Fatal("query must fail")
+	}
 	if got := out.String(); !strings.Contains(got, "missing_table") || strings.Contains(got, "private-phone") {
 		t.Fatalf("log = %q", got)
 	}

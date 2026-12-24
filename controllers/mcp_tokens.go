@@ -1,15 +1,20 @@
 package controllers
 
 import (
+	"errors"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"mobile-backend-go/database"
 	"mobile-backend-go/models"
 )
@@ -20,12 +25,16 @@ const (
 	maxMCPTokenDays = 366
 )
 
+var errTooManyMCPTokens = errors.New("too many MCP tokens")
+
 // MCPEnabled reports whether the server offers MCP and lets users create tokens.
 func MCPEnabled() bool { return os.Getenv("MCP_ENABLED") == "true" }
 
 type mcpTokenView struct {
 	models.MCPToken
 	WorkspaceName string `json:"workspace_name"`
+	// False when the user no longer belongs to the workspace, so the token does not work.
+	HasAccess bool `json:"has_access"`
 }
 
 type mcpTokenList struct {
@@ -36,8 +45,8 @@ type mcpTokenList struct {
 type createMCPTokenRequest struct {
 	Name        string `json:"name"`
 	WorkspaceID uint   `json:"workspace_id"`
-	// Zero means that the token does not expire.
-	ExpiresInDays int `json:"expires_in_days"`
+	// Required. Zero means that the token does not expire.
+	ExpiresInDays *int `json:"expires_in_days"`
 }
 
 type createdMCPToken struct {
@@ -65,21 +74,13 @@ func ListMCPTokens(c *gin.Context) {
 		mcpTokenFailure(c, "list", err)
 		return
 	}
-	ids := []uint{}
 	for _, token := range tokens {
-		ids = append(ids, token.WorkspaceID)
-	}
-	var workspaces []models.Workspace
-	if err := database.DB.Select("id", "name").Where("id IN ?", ids).Find(&workspaces).Error; err != nil {
-		mcpTokenFailure(c, "list", err)
-		return
-	}
-	names := map[uint]string{}
-	for _, workspace := range workspaces {
-		names[workspace.ID] = workspace.Name
-	}
-	for _, token := range tokens {
-		out.Tokens = append(out.Tokens, mcpTokenView{MCPToken: token, WorkspaceName: names[token.WorkspaceID]})
+		member, found, err := database.FindWorkspaceMember(database.DB, userID, token.WorkspaceID)
+		if err != nil {
+			mcpTokenFailure(c, "list", err)
+			return
+		}
+		out.Tokens = append(out.Tokens, mcpTokenView{MCPToken: token, WorkspaceName: member.Workspace.Name, HasAccess: found})
 	}
 	c.JSON(http.StatusOK, out)
 }
@@ -109,13 +110,16 @@ func CreateMCPToken(c *gin.Context) {
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
-	if input.Name == "" || utf8.RuneCountInString(input.Name) > maxMCPTokenName {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Token name must have 1 to 100 characters", "field": "name"})
+	if input.Name == "" || strings.ContainsFunc(input.Name, unicode.IsControl) || utf8.RuneCountInString(input.Name) > maxMCPTokenName {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Token name must have 1 to 100 printable characters", "field": "name"})
 		return
 	}
-	if input.ExpiresInDays < 0 || input.ExpiresInDays > maxMCPTokenDays {
+	if input.ExpiresInDays == nil || *input.ExpiresInDays < 0 || *input.ExpiresInDays > maxMCPTokenDays {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Token lifetime must be 0 to 366 days", "field": "expires_in_days"})
 		return
+	}
+	if input.WorkspaceID > math.MaxInt64 {
+		input.WorkspaceID = 0 // no such workspace
 	}
 	member, found, err := database.FindWorkspaceMember(database.DB, userID, input.WorkspaceID)
 	if err != nil {
@@ -126,28 +130,37 @@ func CreateMCPToken(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Workspace access denied", "field": "workspace_id"})
 		return
 	}
-	var count int64
-	if err := database.DB.Model(&models.MCPToken{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
-		mcpTokenFailure(c, "create", err)
-		return
-	}
-	if count >= maxMCPTokens {
-		c.JSON(http.StatusConflict, gin.H{"error": "Revoke an unused token first", "code": "too_many_tokens"})
-		return
-	}
 	secret := models.NewMCPTokenSecret()
 	hash, _ := models.HashMCPToken(secret)
 	token := models.MCPToken{UserID: userID, WorkspaceID: input.WorkspaceID, Name: input.Name, TokenHash: hash}
-	if input.ExpiresInDays > 0 {
-		expires := time.Now().UTC().AddDate(0, 0, input.ExpiresInDays)
+	if *input.ExpiresInDays > 0 {
+		expires := time.Now().UTC().AddDate(0, 0, *input.ExpiresInDays)
 		token.ExpiresAt = &expires
 	}
-	if err := database.DB.Create(&token).Error; err != nil {
+	err = database.DB.Transaction(func(tx *gorm.DB) error {
+		// The lock keeps parallel requests from exceeding the limit.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&models.User{}, userID).Error; err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&models.MCPToken{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count >= maxMCPTokens {
+			return errTooManyMCPTokens
+		}
+		return tx.Create(&token).Error
+	})
+	if errors.Is(err, errTooManyMCPTokens) {
+		c.JSON(http.StatusConflict, gin.H{"error": "Revoke an unused token first", "code": "too_many_tokens"})
+		return
+	}
+	if err != nil {
 		mcpTokenFailure(c, "create", err)
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusCreated, createdMCPToken{mcpTokenView: mcpTokenView{MCPToken: token, WorkspaceName: member.Workspace.Name}, Token: secret})
+	c.JSON(http.StatusCreated, createdMCPToken{mcpTokenView: mcpTokenView{MCPToken: token, WorkspaceName: member.Workspace.Name, HasAccess: true}, Token: secret})
 }
 
 // RevokeMCPToken godoc

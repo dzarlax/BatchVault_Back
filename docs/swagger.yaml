@@ -235,7 +235,7 @@ definitions:
   controllers.createMCPTokenRequest:
     properties:
       expires_in_days:
-        description: Zero means that the token does not expire.
+        description: Required. Zero means that the token does not expire.
         type: integer
       name:
         type: string
@@ -248,6 +248,10 @@ definitions:
         type: string
       expires_at:
         type: string
+      has_access:
+        description: False when the user no longer belongs to the workspace, so the
+          token does not work.
+        type: boolean
       id:
         type: integer
       last_used_at:
@@ -296,6 +300,10 @@ definitions:
         type: string
       expires_at:
         type: string
+      has_access:
+        description: False when the user no longer belongs to the workspace, so the
+          token does not work.
+        type: boolean
       id:
         type: integer
       last_used_at:

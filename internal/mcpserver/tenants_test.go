@@ -28,6 +28,29 @@ func TestTokensSeparateTenants(t *testing.T) {
 	create(t, &models.MCPToken{UserID: stranger.ID, WorkspaceID: foreign.workspace.ID, Name: "stranger", TokenHash: hash})
 	create(t, &models.OrderItem{OrderID: f.own.order.ID, ProductID: f.own.product.ID, Quantity: 1, Price: 1})
 
+	// Free stock of one tenant must not appear in the other's plan.
+	for _, s := range []*shop{&f.own, &foreign} {
+		ws := s.workspace.ID
+		yield := models.Decimal("500")
+		meat := models.Ingredient{Name: s.workspace.Slug + " meat", Type: "base"}
+		create(t, &meat)
+		recipe := models.Recipe{Name: s.workspace.Slug + " recipe", UserID: s.product.UserID, WorkspaceID: &ws, PlannedYieldG: &yield}
+		create(t, &recipe)
+		create(t, &models.RecipeIngredient{RecipeID: recipe.ID, IngredientID: meat.ID, Quantity: "1", Unit: "kg"})
+		create(t, &models.WorkspaceIngredient{WorkspaceID: ws, IngredientID: meat.ID, Active: true})
+		if err := database.DB.Model(&models.Package{}).Where("id = ?", s.product.PackageID).Update("net_weight_g", "100").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := database.DB.Model(&s.product).Update("cost_recipe_id", recipe.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		// Both lots fit either plan, so only the workspace filter keeps them apart.
+		for _, owner := range []shop{f.own, foreign} {
+			lot := models.CookingStockLot{WorkspaceID: owner.workspace.ID, Kind: "bulk", RecipeID: recipe.ID, Name: owner.workspace.Slug + " lot", Quantity: "10", Reserved: "0", Unit: "g"}
+			create(t, &lot)
+		}
+	}
+
 	covered := map[string]bool{}
 	for _, side := range []struct {
 		token        string
@@ -51,6 +74,11 @@ func TestTokensSeparateTenants(t *testing.T) {
 					t.Fatalf("%s leaked: %s", name, text)
 				}
 			}
+		}
+		var plan planCookingOutput
+		text := ok(t, s, "plan_cooking", map[string]any{}, &plan)
+		if len(plan.StockToUse) != 1 || plan.StockToUse[0].Name != side.mine.workspace.Slug+" lot" {
+			t.Fatalf("stock = %s", text)
 		}
 		var found findClientsOutput
 		ok(t, s, "find_clients", map[string]any{"query": ""}, &found)
@@ -83,6 +111,16 @@ func TestTokensSeparateTenants(t *testing.T) {
 	ok(t, f.connectAs(t, secret), "create_client", args, &second)
 	if second.Replayed || first.Client.ID == second.Client.ID {
 		t.Fatalf("first = %+v second = %+v", first, second)
+	}
+	// So does the same request_id from two users of one workspace.
+	create(t, &models.WorkspaceMember{UserID: stranger.ID, WorkspaceID: f.own.workspace.ID, Role: constants.WorkspaceRoleOwner})
+	shared := models.NewMCPTokenSecret()
+	sharedHash, _ := models.HashMCPToken(shared)
+	create(t, &models.MCPToken{UserID: stranger.ID, WorkspaceID: f.own.workspace.ID, Name: "shared", TokenHash: sharedHash})
+	var third createClientOutput
+	ok(t, f.connectAs(t, shared), "create_client", map[string]any{"request_id": "same", "name": "Other", "surname": "Person"}, &third)
+	if third.Replayed || third.Client.ID == first.Client.ID {
+		t.Fatalf("third = %+v", third)
 	}
 	for _, name := range toolNames {
 		if !covered[name] {

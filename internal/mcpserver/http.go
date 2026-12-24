@@ -57,7 +57,7 @@ func newHandler(now func() time.Time) http.Handler {
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxBodyBytes},
 	)
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", authenticate(&limiters{now: now, byToken: map[uint]*limiter{}}, rejectBatches(transport)))
+	mux.Handle("/mcp", authenticate(&limiters{now: now, byUser: map[uint]*limiter{}}, rejectBatches(transport)))
 	return mux
 }
 
@@ -80,7 +80,7 @@ func authenticate(limits *limiters, next http.Handler) http.Handler {
 			http.Error(w, "browser requests are not allowed", http.StatusForbidden)
 			return
 		}
-		if !limits.allow(token.ID) {
+		if !limits.allow(token.UserID) {
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return
 		}
@@ -153,20 +153,20 @@ func markUsed(token models.MCPToken, now time.Time) error {
 	return database.DB.Model(&models.MCPToken{}).Where("id = ?", token.ID).Update("last_used_at", now.UTC()).Error
 }
 
-// limiters keeps a separate request limit for each token.
+// limiters keeps a separate request limit for each user, so a new token does not reset it.
 type limiters struct {
-	now     func() time.Time
-	mu      sync.Mutex
-	byToken map[uint]*limiter
+	now    func() time.Time
+	mu     sync.Mutex
+	byUser map[uint]*limiter
 }
 
-func (l *limiters) allow(tokenID uint) bool {
+func (l *limiters) allow(userID uint) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.byToken[tokenID] == nil {
-		l.byToken[tokenID] = &limiter{}
+	if l.byUser[userID] == nil {
+		l.byUser[userID] = &limiter{}
 	}
-	return l.byToken[tokenID].allow(l.now())
+	return l.byUser[userID].allow(l.now())
 }
 
 // limiter allows requestsPerMinute requests in any sliding one-minute window.

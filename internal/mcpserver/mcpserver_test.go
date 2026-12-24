@@ -417,6 +417,22 @@ func TestRateLimit(t *testing.T) {
 	if res := f.post(t, ping, header); res.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("status %d", res.StatusCode)
 	}
+	// Another token of the same user shares the limit; another user has their own.
+	add := func(userID uint) http.Header {
+		secret := models.NewMCPTokenSecret()
+		hash, _ := models.HashMCPToken(secret)
+		create(t, &models.MCPToken{UserID: userID, WorkspaceID: f.own.workspace.ID, Name: "x", TokenHash: hash})
+		return authHeader("Bearer " + secret)
+	}
+	if res := f.post(t, ping, add(f.user.ID)); res.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second token: status %d", res.StatusCode)
+	}
+	other := models.User{Username: "other", Password: "hashed"}
+	create(t, &other)
+	create(t, &models.WorkspaceMember{WorkspaceID: f.own.workspace.ID, UserID: other.ID, Role: constants.WorkspaceRoleOwner})
+	if res := f.post(t, ping, add(other.ID)); res.StatusCode != http.StatusOK {
+		t.Fatalf("other user: status %d", res.StatusCode)
+	}
 	f.clock = f.clock.Add(time.Minute)
 	if res := f.post(t, ping, header); res.StatusCode != http.StatusOK {
 		t.Fatalf("after a minute: status %d", res.StatusCode)
@@ -477,6 +493,10 @@ func TestTokenLifecycle(t *testing.T) {
 	update("user_id", f.user.ID+1)
 	status(http.StatusForbidden, "not a member")
 	update("user_id", f.user.ID)
+	if err := database.DB.Delete(&f.own.workspace).Error; err != nil {
+		t.Fatal(err)
+	}
+	status(http.StatusForbidden, "deleted workspace")
 	if err := database.DB.Delete(&f.token).Error; err != nil {
 		t.Fatal(err)
 	}

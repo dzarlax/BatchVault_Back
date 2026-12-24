@@ -77,6 +77,13 @@ func ConnectDatabase() {
 		log.Fatal("Model migration error: ", err)
 	}
 
+	// Request IDs used to be shared by all users of a workspace.
+	if old := "idx_mcp_request_key"; DB.Migrator().HasIndex(&models.MCPRequest{}, old) {
+		if err := DB.Migrator().DropIndex(&models.MCPRequest{}, old); err != nil {
+			log.Fatal("MCP request index migration error: ", err)
+		}
+	}
+
 	if err := MigrateProductCosting(DB); err != nil {
 		log.Fatal("Product costing migration error: ", err)
 	}

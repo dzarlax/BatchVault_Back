@@ -144,7 +144,8 @@ WHERE wm.user_id = ? AND wm.deleted_at IS NULL`
 	}
 	query += ` LIMIT 1`
 
-	result := db.Raw(query, args...).Scan(&row)
+	// Find, unlike Scan, keeps query values out of the log.
+	result := db.Raw(query, args...).Find(&row)
 	if result.Error != nil {
 		return models.WorkspaceMember{}, false, result.Error
 	}

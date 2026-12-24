@@ -106,7 +106,7 @@ func createOrder(actor Actor, input costedOrderInput, key *RequestKey) (models.O
 		return database.CostingTransaction(database.DB, false, func(tx *gorm.DB) error {
 			workspaceID := actor.WorkspaceID
 			order, replayed = models.Order{}, false
-			previousID, err := claimRequest(tx, workspaceID, key)
+			previousID, err := claimRequest(tx, actor, key)
 			if err != nil {
 				return err
 			}
@@ -160,7 +160,7 @@ func createOrder(actor Actor, input costedOrderInput, key *RequestKey) (models.O
 			if err := tx.Create(&items).Error; err != nil {
 				return err
 			}
-			if err := completeRequest(tx, workspaceID, key, order.ID); err != nil {
+			if err := completeRequest(tx, actor, key, order.ID); err != nil {
 				return err
 			}
 			return loadCreatedOrder(tx, workspaceID, order.ID, &order)
@@ -221,7 +221,7 @@ func CreateClient(actor Actor, input models.ClientCreateDTO, rejectDuplicates bo
 		return database.DB.Transaction(func(tx *gorm.DB) error {
 			workspaceID := actor.WorkspaceID
 			client, replayed = models.Client{}, false
-			previousID, err := claimRequest(tx, workspaceID, key)
+			previousID, err := claimRequest(tx, actor, key)
 			if err != nil {
 				return err
 			}
@@ -255,7 +255,7 @@ func CreateClient(actor Actor, input models.ClientCreateDTO, rejectDuplicates bo
 			if err := tx.Create(&client).Error; err != nil {
 				return err
 			}
-			return completeRequest(tx, workspaceID, key, client.ID)
+			return completeRequest(tx, actor, key, client.ID)
 		})
 	})
 	if err != nil {
@@ -286,11 +286,11 @@ func PhoneDigits(s string) string {
 }
 
 // claimRequest reserves the key, or returns the ID created by an earlier identical call.
-func claimRequest(tx *gorm.DB, workspaceID uint, key *RequestKey) (uint, error) {
+func claimRequest(tx *gorm.DB, actor Actor, key *RequestKey) (uint, error) {
 	if key == nil {
 		return 0, nil
 	}
-	record := models.MCPRequest{WorkspaceID: workspaceID, Tool: key.Tool, RequestID: key.RequestID, PayloadHash: key.PayloadHash}
+	record := models.MCPRequest{WorkspaceID: actor.WorkspaceID, UserID: actor.UserID, Tool: key.Tool, RequestID: key.RequestID, PayloadHash: key.PayloadHash}
 	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record)
 	if result.Error != nil {
 		return 0, result.Error
@@ -299,7 +299,7 @@ func claimRequest(tx *gorm.DB, workspaceID uint, key *RequestKey) (uint, error) 
 		return 0, nil
 	}
 	var saved models.MCPRequest
-	if err := requestQuery(tx, workspaceID, key).First(&saved).Error; err != nil {
+	if err := requestQuery(tx, actor, key).First(&saved).Error; err != nil {
 		return 0, err
 	}
 	if saved.PayloadHash != key.PayloadHash {
@@ -319,15 +319,15 @@ func replayError(err error) error {
 	return err
 }
 
-func completeRequest(tx *gorm.DB, workspaceID uint, key *RequestKey, resultID uint) error {
+func completeRequest(tx *gorm.DB, actor Actor, key *RequestKey, resultID uint) error {
 	if key == nil {
 		return nil
 	}
-	return requestQuery(tx, workspaceID, key).Model(&models.MCPRequest{}).Update("result_id", resultID).Error
+	return requestQuery(tx, actor, key).Model(&models.MCPRequest{}).Update("result_id", resultID).Error
 }
 
-func requestQuery(tx *gorm.DB, workspaceID uint, key *RequestKey) *gorm.DB {
-	return tx.Where("workspace_id = ? AND tool = ? AND request_id = ?", workspaceID, key.Tool, key.RequestID)
+func requestQuery(tx *gorm.DB, actor Actor, key *RequestKey) *gorm.DB {
+	return tx.Where("workspace_id = ? AND user_id = ? AND tool = ? AND request_id = ?", actor.WorkspaceID, actor.UserID, key.Tool, key.RequestID)
 }
 
 // retryRequest reruns a keyed transaction that lost a race for the same key.

@@ -61,7 +61,7 @@ Tools: `find_clients`, `find_products`, `list_orders`, `get_order`, `create_clie
 
 Every user creates and revokes their own tokens in the profile page, or through `/api/profile/mcp-tokens`. A token acts as that user in one workspace chosen when it is created. Membership and role are checked on every request, so a token never reaches other workspaces and stops working when the user leaves the workspace. The value is shown once; only its SHA-256 hash is stored. A user can have 10 tokens. Changing the password does not revoke them.
 
-The client sends `Authorization: Bearer <token>`. Requests with an `Origin` header are rejected, bodies are limited to 1 MiB and each token has a limit of 60 requests per minute. The listener has no TLS and no limit on requests without a valid token: keep port 8081 on an internal network, or publish it only behind a proxy that adds TLS and a per-address limit.
+The client sends `Authorization: Bearer <token>`. Requests with an `Origin` header are rejected, bodies are limited to 1 MiB and each user has a limit of 60 requests per minute. The listener has no TLS and no limit on requests without a valid token: keep port 8081 on an internal network, or publish it only behind a proxy that adds TLS and a per-address limit.
 
 ## API Documentation
 API documentation is available via Swagger UI at: `http://localhost:8080/swagger/index.html`

@@ -5439,7 +5439,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "expires_in_days": {
-                    "description": "Zero means that the token does not expire.",
+                    "description": "Required. Zero means that the token does not expire.",
                     "type": "integer"
                 },
                 "name": {
@@ -5458,6 +5458,10 @@ const docTemplate = `{
                 },
                 "expires_at": {
                     "type": "string"
+                },
+                "has_access": {
+                    "description": "False when the user no longer belongs to the workspace, so the token does not work.",
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "integer"
@@ -5532,6 +5536,10 @@ const docTemplate = `{
                 },
                 "expires_at": {
                     "type": "string"
+                },
+                "has_access": {
+                    "description": "False when the user no longer belongs to the workspace, so the token does not work.",
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "integer"
