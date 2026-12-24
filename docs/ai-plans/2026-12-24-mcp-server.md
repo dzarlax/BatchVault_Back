@@ -1,6 +1,6 @@
 # Implementation plan — MCP server in the BatchVault backend
 
-**Revision 1 · Draft · Implementation approval pending**
+**Revision 2 · In progress · Stage 1 approved 2026-12-24, stage 2 added by the user the same day**
 
 ## Goal, scope and acceptance
 
@@ -123,8 +123,20 @@ PostgreSQL checks use a disposable local container, never production.
 - **Token leak.** Exposure is limited to the 7 tools in one workspace and an internal port. Rotate the variable and restart.
 - **Rollback.** Remove the `MCP_*` variables to switch it off, or deploy the previous image. The extra table can stay.
 
+## Stage 2 (amendment, revision 2)
+
+Delivered as a separate PR on top of stage 1. It moves these items out of the stage 1 exclusions:
+
+1. **Edit an order:** quantity, price, date, comment, adding and removing lines. Uses the same rules as `PUT /api/orders/:id`, including the check that the order has not changed since it was read.
+2. **What to cook:** a read-only summary of open orders, available stock, shortages and the purchase list, taken from existing backend calculations. Nothing is reserved or saved.
+3. **Edit a client and see their order history**, so a previous order can be repeated through `create_order`.
+
+Exact tool contracts are recorded here before stage 2 code is written.
+
 ## Approval and execution record
 
-Approval requested for: revision 1, steps 1-4, local commits on `claude/mcp-server`, push and a draft PR.
+- Approved by the user on 2026-12-24: revision 1, steps 1-4, commits on `claude/mcp-server`, push and a draft PR.
+- Added by the user on 2026-12-24: stage 2, items 1-3.
+- Steps 1 and 2 were committed together: both rewrite the same functions.
 
 Needs separate approval: merge (publishes a new production image), VPS configuration and token, deployment, adding the server to the MCP Gateway.
