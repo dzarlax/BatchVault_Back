@@ -30,6 +30,11 @@ func SetupRoutes(router *gin.Engine) {
 		protectedRoutes.PUT("/push-devices/current", controllers.UpsertCurrentPushDevice)
 		protectedRoutes.DELETE("/push-devices/current", controllers.DisableCurrentPushDevice)
 
+		// A token names its own workspace, so these do not depend on the selected one.
+		protectedRoutes.GET("/profile/mcp-tokens", controllers.ListMCPTokens)
+		protectedRoutes.POST("/profile/mcp-tokens", controllers.CreateMCPToken)
+		protectedRoutes.DELETE("/profile/mcp-tokens/:id", controllers.RevokeMCPToken)
+
 		protectedRoutes.Use(middleware.WorkspaceMiddleware())
 		protectedRoutes.GET("/workspaces/current", controllers.GetCurrentWorkspace)
 		if controllers.WorkspaceCurrencyUpdatesEnabled() {

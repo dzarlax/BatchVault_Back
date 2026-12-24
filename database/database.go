@@ -31,7 +31,7 @@ func ConnectDatabase() {
 	// if err != nil {
 	//     log.Fatal("Failed to connect to database: ", err)
 	// }
-	database, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	database, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: newLogger(os.Stdout)})
 	if err != nil {
 		log.Fatal("Failed to connect to database: ", err)
 	}
@@ -70,10 +70,18 @@ func ConnectDatabase() {
 		&models.OrderItem{},
 		&models.PushDevice{},
 		&models.MCPRequest{},
+		&models.MCPToken{},
 	)
 
 	if err != nil {
 		log.Fatal("Model migration error: ", err)
+	}
+
+	// Request IDs used to be shared by all users of a workspace.
+	if old := "idx_mcp_request_key"; DB.Migrator().HasIndex(&models.MCPRequest{}, old) {
+		if err := DB.Migrator().DropIndex(&models.MCPRequest{}, old); err != nil {
+			log.Fatal("MCP request index migration error: ", err)
+		}
 	}
 
 	if err := MigrateProductCosting(DB); err != nil {

@@ -20,13 +20,14 @@ func (s CookingService) packingCoverage(tx *gorm.DB, run *models.CookingRun) err
 	for _, line := range run.Plan.OrderLines {
 		ids = append(ids, line.OrderItemID)
 	}
-	var rows []struct {
+	type allocation struct {
 		OrderID, OrderItemID, RecipeID uint
 		Quantity, Kind                 string
 	}
+	var rows []allocation
 	err := tx.Table("cooking_stock_allocations AS a").Select("a.order_id,a.order_item_id,l.recipe_id,a.quantity,a.kind").
 		Joins("JOIN cooking_stock_lots AS l ON a.lot_id=l.id AND a.workspace_id=l.workspace_id").
-		Where("a.workspace_id=? AND ((a.kind='order' AND a.order_item_id IN ? AND a.state IN ?) OR (a.kind='source' AND a.run_id=? AND a.state='held'))", s.WorkspaceID, ids, []string{"held", "consumed"}, run.ID).Scan(&rows).Error
+		Where("a.workspace_id=? AND ((a.kind='order' AND a.order_item_id IN ? AND a.state IN ?) OR (a.kind='source' AND a.run_id=? AND a.state='held'))", s.WorkspaceID, ids, []string{"held", "consumed"}, run.ID).Find(&rows).Error
 	if err != nil {
 		return err
 	}
