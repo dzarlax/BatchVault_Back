@@ -7,6 +7,26 @@ definitions:
       newPassword:
         type: string
     type: object
+  controllers.CookingErrorResponse:
+    properties:
+      code:
+        type: string
+      error:
+        type: string
+      field:
+        type: string
+      issues:
+        items:
+          $ref: '#/definitions/services.CookingBlocker'
+        type: array
+    type: object
+  controllers.CookingProgressList:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/models.CookingProgress'
+        type: array
+    type: object
   controllers.DashboardData:
     properties:
       order_type_distribution:
@@ -36,12 +56,35 @@ definitions:
     - password
     - username
     type: object
+  controllers.MaterialRequest:
+    properties:
+      archived:
+        type: boolean
+      currency:
+        type: string
+      name:
+        type: string
+      unit_cost:
+        type: string
+    required:
+    - currency
+    - name
+    type: object
   controllers.OrderTypeDistribution:
     properties:
       count:
         type: integer
       type:
         type: string
+    type: object
+  controllers.PackagingDefaultsRequest:
+    properties:
+      rows:
+        items:
+          $ref: '#/definitions/models.PackagingDefault'
+        type: array
+    required:
+    - rows
     type: object
   controllers.ProfitData:
     properties:
@@ -138,9 +181,17 @@ definitions:
     type: object
   controllers.WorkspaceCapabilities:
     properties:
+      cooking_progress_starts:
+        type: boolean
+      cooking_progress_v1:
+        type: boolean
       cooking_v1:
         type: boolean
+      cooking_yield_v1:
+        type: boolean
       product_types_v1:
+        type: boolean
+      production_profit_v1:
         type: boolean
     type: object
   controllers.WorkspaceResponse:
@@ -168,6 +219,8 @@ definitions:
         type: string
       date:
         type: string
+      expected_updated_at:
+        type: string
       items:
         items:
           $ref: '#/definitions/controllers.orderItemInput'
@@ -179,8 +232,85 @@ definitions:
     - client_id
     - items
     type: object
+  controllers.createMCPTokenRequest:
+    properties:
+      expires_in_days:
+        description: Zero means that the token does not expire.
+        type: integer
+      name:
+        type: string
+      workspace_id:
+        type: integer
+    type: object
+  controllers.createdMCPToken:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: integer
+      last_used_at:
+        type: string
+      name:
+        type: string
+      token:
+        type: string
+      workspace_id:
+        type: integer
+      workspace_name:
+        type: string
+    type: object
+  controllers.linePreviewRequest:
+    properties:
+      configuration:
+        $ref: '#/definitions/models.OrderConfiguration'
+      product_id:
+        type: integer
+    required:
+    - product_id
+    type: object
+  controllers.lineQuote:
+    properties:
+      configuration:
+        $ref: '#/definitions/models.OrderConfiguration'
+      cost_price:
+        type: number
+      quote_token:
+        type: string
+      reference_price:
+        type: number
+    type: object
+  controllers.mcpTokenList:
+    properties:
+      enabled:
+        type: boolean
+      tokens:
+        items:
+          $ref: '#/definitions/controllers.mcpTokenView'
+        type: array
+    type: object
+  controllers.mcpTokenView:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: integer
+      last_used_at:
+        type: string
+      name:
+        type: string
+      workspace_id:
+        type: integer
+      workspace_name:
+        type: string
+    type: object
   controllers.orderItemInput:
     properties:
+      configuration:
+        $ref: '#/definitions/models.OrderConfiguration'
       cost_price:
         type: number
       id:
@@ -191,6 +321,10 @@ definitions:
         type: integer
       quantity:
         type: integer
+      quote_token:
+        type: string
+      reset_configuration:
+        type: boolean
     required:
     - price
     type: object
@@ -262,6 +396,10 @@ definitions:
     properties:
       planned_yield_g:
         type: number
+      yield_signature:
+        type: string
+      yield_source:
+        type: string
     type: object
   currencycatalog.Currency:
     properties:
@@ -421,6 +559,85 @@ definitions:
       recipe_id:
         type: integer
     type: object
+  models.CookingCostInput:
+    properties:
+      confirmed:
+        type: boolean
+      energy:
+        type: string
+      hourly_rate:
+        type: string
+      kwh:
+        type: string
+      overrides:
+        items:
+          $ref: '#/definitions/models.IngredientOverride'
+        type: array
+      packing_minutes:
+        type: string
+      product_minutes:
+        additionalProperties:
+          type: string
+        type: object
+      production_minutes:
+        type: string
+      quote:
+        type: string
+      tariff:
+        type: string
+    type: object
+  models.CookingCostPreview:
+    properties:
+      coverage:
+        type: string
+      currency:
+        type: string
+      devices:
+        items:
+          $ref: '#/definitions/models.EnergyDevice'
+        type: array
+      energy:
+        type: string
+      flavors:
+        items:
+          $ref: '#/definitions/models.FlavorExpense'
+        type: array
+      ingredients:
+        items:
+          $ref: '#/definitions/models.CostIngredient'
+        type: array
+      issues:
+        items:
+          type: string
+        type: array
+      packing_labor:
+        type: string
+      production_labor:
+        type: string
+      products:
+        items:
+          $ref: '#/definitions/models.ProductExpense'
+        type: array
+      quote:
+        type: string
+    type: object
+  models.CookingCostSettings:
+    properties:
+      currency:
+        type: string
+      devices:
+        items:
+          $ref: '#/definitions/models.EnergyDevice'
+        type: array
+      energy:
+        type: string
+      hourly_rate:
+        type: string
+      kwh:
+        type: string
+      tariff:
+        type: string
+    type: object
   models.CookingCreateInput:
     properties:
       acknowledged_run_ids:
@@ -437,6 +654,8 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingExtraInput'
         type: array
+      include_ready:
+        type: boolean
       operation_id:
         type: string
       order_ids:
@@ -529,6 +748,8 @@ definitions:
     type: object
   models.CookingOrderLine:
     properties:
+      configuration:
+        $ref: '#/definitions/models.OrderConfiguration'
       order_id:
         type: integer
       order_item_id:
@@ -544,12 +765,16 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingComponent'
         type: array
+      cost:
+        $ref: '#/definitions/models.CookingCostInput'
       lines:
         items:
           $ref: '#/definitions/models.CookingPackingLineInput'
         type: array
       operation_id:
         type: string
+      packaging:
+        $ref: '#/definitions/models.PackagingInput'
       sources:
         items:
           $ref: '#/definitions/models.CookingStockUse'
@@ -576,6 +801,8 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingPackingLineInput'
         type: array
+      packaging:
+        $ref: '#/definitions/models.PackagingSummary'
       remaining:
         items:
           $ref: '#/definitions/models.CookingComponent'
@@ -601,6 +828,14 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingProductSnapshot'
         type: array
+      shopping_list:
+        items:
+          $ref: '#/definitions/models.ShoppingItem'
+        type: array
+      usable_yield_by_ingredient:
+        additionalProperties:
+          type: number
+        type: object
     type: object
   models.CookingPlanInput:
     properties:
@@ -616,6 +851,8 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingExtraInput'
         type: array
+      include_ready:
+        type: boolean
       order_ids:
         items:
           type: integer
@@ -639,6 +876,10 @@ definitions:
         type: string
       stock:
         $ref: '#/definitions/models.CookingStock'
+      stock_options:
+        items:
+          $ref: '#/definitions/models.CookingStockOption'
+        type: array
       stock_version:
         type: integer
     type: object
@@ -646,6 +887,18 @@ definitions:
     properties:
       allocated_meat_g:
         type: string
+      by_flavor:
+        type: boolean
+      clean_g_by_ingredient:
+        additionalProperties:
+          type: string
+        type: object
+      cost_preview:
+        $ref: '#/definitions/models.CookingCostPreview'
+      estimated_purchase_g_by_ingredient:
+        additionalProperties:
+          type: string
+        type: object
       flavors:
         items:
           $ref: '#/definitions/models.CookingPreparedFlavor'
@@ -656,6 +909,10 @@ definitions:
         type: array
       prepared_meat_g:
         type: string
+      purchased_g_by_ingredient:
+        additionalProperties:
+          type: string
+        type: object
       unallocated_meat_g:
         type: string
     type: object
@@ -670,6 +927,10 @@ definitions:
     type: object
   models.CookingPreparationInput:
     properties:
+      by_flavor:
+        type: boolean
+      cost:
+        $ref: '#/definitions/models.CookingCostInput'
       flavors:
         items:
           $ref: '#/definitions/models.CookingPreparationFlavorInput'
@@ -678,12 +939,16 @@ definitions:
         type: string
       prepared_meat_g:
         type: string
+      purchased_g_by_ingredient:
+        $ref: '#/definitions/models.PurchaseWeights'
       recipe_id:
         type: integer
       run_id:
         type: integer
       source_signature:
         type: string
+      track_progress:
+        type: boolean
       version:
         type: integer
     type: object
@@ -706,10 +971,14 @@ definitions:
     type: object
   models.CookingProductSnapshot:
     properties:
+      catalog_product_id:
+        type: integer
       components:
         items:
           $ref: '#/definitions/models.CookingComponent'
         type: array
+      configuration:
+        $ref: '#/definitions/models.OrderConfiguration'
       configuration_version:
         type: integer
       id:
@@ -717,6 +986,21 @@ definitions:
       name:
         type: string
       net_weight_g:
+        type: string
+      physical_key:
+        type: string
+    type: object
+  models.CookingProgress:
+    properties:
+      closed:
+        type: boolean
+      journal:
+        $ref: '#/definitions/models.ProgressJournal'
+      revision:
+        type: integer
+      run_id:
+        type: integer
+      updated_at:
         type: string
     type: object
   models.CookingRecipeSnapshot:
@@ -740,10 +1024,26 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingComponent'
         type: array
+      confirmed_counts:
+        additionalProperties:
+          type: integer
+        type: object
+      cost:
+        $ref: '#/definitions/models.CookingCostInput'
       operation_id:
         type: string
+      output_sources:
+        additionalProperties:
+          type: string
+        type: object
       packing:
         $ref: '#/definitions/models.CookingPackingInput'
+      progress_revision:
+        type: integer
+      remainder_g:
+        additionalProperties:
+          type: string
+        type: object
       stock_version:
         type: integer
       version:
@@ -763,6 +1063,10 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingEvent'
         type: array
+      held_bulk_g:
+        additionalProperties:
+          type: string
+        type: object
       id:
         type: integer
       lots:
@@ -773,12 +1077,26 @@ definitions:
         items:
           $ref: '#/definitions/models.CookingIssue'
         type: array
+      output_sources:
+        additionalProperties:
+          type: string
+        type: object
+      packaging:
+        $ref: '#/definitions/models.PackagingHistory'
       plan:
         $ref: '#/definitions/models.CookingPlan'
       plan_input:
         $ref: '#/definitions/models.CookingPlanInput'
+      prepacked_units:
+        additionalProperties:
+          type: integer
+        type: object
       preparation:
         $ref: '#/definitions/models.CookingPreparation'
+      remainder_g:
+        additionalProperties:
+          type: string
+        type: object
       source_signature:
         type: string
       state:
@@ -894,6 +1212,8 @@ definitions:
         type: string
       name:
         type: string
+      physical_key:
+        type: string
       product_id:
         type: integer
       quantity:
@@ -905,6 +1225,17 @@ definitions:
       run_id:
         type: integer
       unit:
+        type: string
+      variant_id:
+        type: integer
+    type: object
+  models.CookingStockOption:
+    properties:
+      lot_id:
+        type: integer
+      max_quantity:
+        type: string
+      reason:
         type: string
     type: object
   models.CookingStockUse:
@@ -974,6 +1305,29 @@ definitions:
       total_cost:
         type: number
     type: object
+  models.CostIngredient:
+    properties:
+      amount:
+        type: string
+      date:
+        type: string
+      ingredient_id:
+        type: integer
+      key:
+        type: string
+      name:
+        type: string
+      price_id:
+        type: integer
+      quantity:
+        type: string
+      rate:
+        type: string
+      recipe_id:
+        type: integer
+      unit:
+        type: string
+    type: object
   models.CostIssue:
     properties:
       code:
@@ -985,6 +1339,37 @@ definitions:
       message:
         type: string
       recipe_id:
+        type: integer
+    type: object
+  models.CostPreviewRequest:
+    properties:
+      actual_usable_g:
+        items:
+          $ref: '#/definitions/models.CookingComponent'
+        type: array
+      cost:
+        $ref: '#/definitions/models.CookingCostInput'
+      lines:
+        items:
+          $ref: '#/definitions/models.CookingPackingLineInput'
+        type: array
+      operation_id:
+        type: string
+      output_sources:
+        additionalProperties:
+          type: string
+        type: object
+      packaging:
+        $ref: '#/definitions/models.PackagingInput'
+      packing:
+        $ref: '#/definitions/models.CookingPackingInput'
+      sources:
+        items:
+          $ref: '#/definitions/models.CookingStockUse'
+        type: array
+      stock_version:
+        type: integer
+      version:
         type: integer
     type: object
   models.CostPriceReference:
@@ -1032,9 +1417,33 @@ definitions:
         $ref: '#/definitions/models.CostEstimate'
       provenance:
         $ref: '#/definitions/models.CostProvenance'
+      reference_currency:
+        type: string
+      reference_price:
+        type: number
       source:
         type: string
       version:
+        type: integer
+    type: object
+  models.EnergyDevice:
+    properties:
+      count:
+        type: integer
+      hours:
+        type: string
+      name:
+        type: string
+      watts:
+        type: string
+    type: object
+  models.FlavorExpense:
+    properties:
+      cost:
+        type: string
+      per_100g:
+        type: string
+      recipe_id:
         type: integer
     type: object
   models.Ingredient:
@@ -1071,6 +1480,15 @@ definitions:
     - name
     - type
     type: object
+  models.IngredientOverride:
+    properties:
+      amount:
+        type: string
+      key:
+        type: string
+      quantity:
+        type: string
+    type: object
   models.Order:
     properties:
       client:
@@ -1105,8 +1523,21 @@ definitions:
       workspace_id:
         type: integer
     type: object
+  models.OrderConfiguration:
+    properties:
+      note:
+        type: string
+      portions:
+        items:
+          $ref: '#/definitions/models.OrderPortion'
+        type: array
+      version:
+        type: integer
+    type: object
   models.OrderItem:
     properties:
+      configuration:
+        $ref: '#/definitions/models.OrderConfiguration'
       cost_price:
         type: number
       cost_snapshot:
@@ -1127,7 +1558,20 @@ definitions:
         type: integer
       quantity:
         type: integer
+      reference_price:
+        type: number
       updated_at:
+        type: string
+    type: object
+  models.OrderPortion:
+    properties:
+      count:
+        type: integer
+      grams:
+        type: string
+      recipe_id:
+        type: integer
+      recipe_name:
         type: string
     type: object
   models.Package:
@@ -1172,6 +1616,132 @@ definitions:
         type: number
     required:
     - name
+    type: object
+  models.PackagingCatalog:
+    properties:
+      currency:
+        type: string
+      defaults:
+        items:
+          $ref: '#/definitions/models.PackagingDefault'
+        type: array
+      materials:
+        items:
+          $ref: '#/definitions/models.PackagingMaterial'
+        type: array
+    type: object
+  models.PackagingDefault:
+    properties:
+      count:
+        type: integer
+      half:
+        type: boolean
+      material_id:
+        type: integer
+      product_id:
+        type: integer
+    type: object
+  models.PackagingDetail:
+    properties:
+      cost:
+        type: string
+      equivalents:
+        type: string
+      filled:
+        type: integer
+      half:
+        type: boolean
+      material_id:
+        type: integer
+      name:
+        type: string
+      product_id:
+        type: integer
+      spoiled:
+        type: integer
+      unit_cost:
+        type: string
+    type: object
+  models.PackagingHistory:
+    properties:
+      complete:
+        type: boolean
+      filled:
+        type: integer
+      sessions:
+        items:
+          $ref: '#/definitions/models.PackagingSummary'
+        type: array
+      spoiled:
+        type: integer
+      totals:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
+  models.PackagingInput:
+    properties:
+      quote:
+        type: string
+      rows:
+        items:
+          $ref: '#/definitions/models.PackagingRow'
+        type: array
+      unrecorded:
+        items:
+          type: integer
+        type: array
+    type: object
+  models.PackagingMaterial:
+    properties:
+      archived:
+        type: boolean
+      currency:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      unit_cost:
+        type: string
+    type: object
+  models.PackagingRow:
+    properties:
+      filled:
+        type: integer
+      half:
+        type: boolean
+      material_id:
+        type: integer
+      product_id:
+        type: integer
+      spoiled:
+        type: integer
+    type: object
+  models.PackagingSummary:
+    properties:
+      complete:
+        type: boolean
+      currency:
+        type: string
+      filled:
+        type: integer
+      operation_id:
+        type: string
+      quote:
+        type: string
+      rows:
+        items:
+          $ref: '#/definitions/models.PackagingDetail'
+        type: array
+      spoiled:
+        type: integer
+      total:
+        type: string
+      unrecorded:
+        items:
+          type: integer
+        type: array
     type: object
   models.Price:
     properties:
@@ -1350,6 +1920,15 @@ definitions:
       recipe_id:
         type: integer
     type: object
+  models.ProductExpense:
+    properties:
+      packaging:
+        type: string
+      packing_labor:
+        type: string
+      product_id:
+        type: integer
+    type: object
   models.ProductOption:
     properties:
       created_at:
@@ -1370,6 +1949,153 @@ definitions:
         $ref: '#/definitions/models.User'
       user_id:
         type: integer
+    type: object
+  models.ProductionProfit:
+    properties:
+      before_labor:
+        type: string
+      cost:
+        type: string
+      coverage:
+        type: string
+      currency:
+        type: string
+      discount:
+        type: string
+      earned:
+        type: boolean
+      energy:
+        type: string
+      estimate:
+        type: string
+      estimated_profit:
+        type: string
+      ingredients:
+        type: string
+      issues:
+        items:
+          type: string
+        type: array
+      known_cost:
+        type: string
+      margin_percent:
+        type: string
+      order_id:
+        type: integer
+      packaging:
+        type: string
+      packing_labor:
+        type: string
+      production_labor:
+        type: string
+      profit:
+        type: string
+      revenue:
+        type: string
+      uncovered_units:
+        type: integer
+      variance:
+        type: string
+    type: object
+  models.ProfitBucket:
+    properties:
+      before_labor:
+        type: string
+      cost:
+        type: string
+      count:
+        type: integer
+      order_ids:
+        items:
+          type: integer
+        type: array
+      profit:
+        type: string
+      revenue:
+        type: string
+    type: object
+  models.ProfitReport:
+    properties:
+      combined:
+        $ref: '#/definitions/models.ProfitBucket'
+      currency:
+        type: string
+      incomplete:
+        $ref: '#/definitions/models.ProfitBucket'
+      losses:
+        type: string
+      measured:
+        $ref: '#/definitions/models.ProfitBucket'
+      rate_based:
+        $ref: '#/definitions/models.ProfitBucket'
+      unknown_losses:
+        type: integer
+      unmatched_issues:
+        type: integer
+    type: object
+  models.ProgressInput:
+    properties:
+      expected_revision:
+        type: integer
+      journal:
+        $ref: '#/definitions/models.ProgressJournal'
+      operation_id:
+        type: string
+    required:
+    - expected_revision
+    - journal
+    - operation_id
+    type: object
+  models.ProgressJournal:
+    properties:
+      counts:
+        additionalProperties:
+          type: integer
+        type: object
+      firstPack:
+        type: string
+      loads:
+        items:
+          $ref: '#/definitions/models.ProgressLoad'
+        type: array
+      marinade:
+        additionalProperties:
+          $ref: '#/definitions/models.ProgressTimer'
+        type: object
+      released:
+        type: boolean
+      signature:
+        type: string
+      version:
+        type: integer
+    type: object
+  models.ProgressLoad:
+    properties:
+      dryer:
+        type: string
+      ended:
+        type: string
+      grams:
+        type: string
+      id:
+        type: string
+      output:
+        type: string
+      recipe:
+        type: integer
+      timer:
+        $ref: '#/definitions/models.ProgressTimer'
+    type: object
+  models.ProgressTimer:
+    properties:
+      minutes:
+        type: integer
+      start:
+        type: string
+    type: object
+  models.PurchaseWeights:
+    additionalProperties:
+      type: string
     type: object
   models.Recipe:
     properties:
@@ -1459,6 +2185,19 @@ definitions:
     required:
     - ingredient_id
     - quantity
+    type: object
+  models.ShoppingItem:
+    properties:
+      ingredient_id:
+        type: integer
+      name:
+        type: string
+      purchase_g:
+        type: string
+      quantity_g:
+        type: string
+      usable_yield_percent:
+        type: number
     type: object
   models.User:
     properties:
@@ -1557,6 +2296,8 @@ definitions:
         type: string
       updated_at:
         type: string
+      usable_yield_percent:
+        type: number
       workspace:
         $ref: '#/definitions/models.Workspace'
       workspace_id:
@@ -1577,6 +2318,9 @@ definitions:
         type: string
       category:
         type: string
+      usable_yield_percent:
+        maximum: 100
+        type: number
     type: object
   models.WorkspaceMember:
     properties:
@@ -1693,6 +2437,55 @@ definitions:
         type: array
       total_minor:
         type: integer
+    type: object
+  services.CookingBlocker:
+    properties:
+      action:
+        type: string
+      code:
+        type: string
+      field:
+        type: string
+      message:
+        type: string
+      order_id:
+        type: integer
+      order_item_id:
+        type: integer
+      package_id:
+        type: integer
+      product_id:
+        type: integer
+      recipe_id:
+        type: integer
+    type: object
+  services.RecipeYieldSummary:
+    properties:
+      base_g:
+        type: string
+      planned_g:
+        type: string
+      purchase_g:
+        type: string
+      signature:
+        type: string
+      sources:
+        items:
+          $ref: '#/definitions/services.YieldSample'
+        type: array
+    type: object
+  services.YieldSample:
+    properties:
+      clean_g:
+        type: string
+      count:
+        type: integer
+      finished_g:
+        type: string
+      source:
+        type: string
+      suggested_g:
+        type: string
     type: object
 host: localhost:8080
 info:
@@ -1972,6 +2765,32 @@ paths:
       summary: Update a client
       tags:
       - Clients
+  /api/cooking-progress:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/controllers.CookingProgressList'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Resume active cooking runs
+      tags:
+      - Cooking
   /api/cooking-runs:
     get:
       parameters:
@@ -2054,45 +2873,31 @@ paths:
         "400":
           description: Bad Request
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "403":
           description: Forbidden
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "404":
           description: Not Found
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "409":
           description: Conflict
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
       security:
       - BearerAuth: []
       summary: Create a cooking plan and reserve selected stock
@@ -2228,6 +3033,30 @@ paths:
       security:
       - BearerAuth: []
       summary: Archive a run and release its remaining reservations
+      tags:
+      - Cooking
+  /api/cooking-runs/{id}/cost-preview:
+    post:
+      parameters:
+      - description: Run ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Production inputs
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/models.CostPreviewRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.CookingCostPreview'
+      security:
+      - BearerAuth: []
+      summary: Preview production expenses
       tags:
       - Cooking
   /api/cooking-runs/{id}/packing-preview:
@@ -2396,45 +3225,31 @@ paths:
         "400":
           description: Bad Request
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "403":
           description: Forbidden
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "404":
           description: Not Found
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "409":
           description: Conflict
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
       security:
       - BearerAuth: []
       summary: Explicitly replace an uncooked plan using a fresh quote
@@ -2508,6 +3323,97 @@ paths:
       security:
       - BearerAuth: []
       summary: Save actual main ingredient distribution and frozen recipes
+      tags:
+      - Cooking
+  /api/cooking-runs/{id}/progress:
+    get:
+      parameters:
+      - description: Run ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.CookingProgress'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Read cooking progress
+      tags:
+      - Cooking
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Run ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Versioned snapshot
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/models.ProgressInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.CookingProgress'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/controllers.CookingErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Synchronize cooking progress
       tags:
       - Cooking
   /api/cooking-runs/{id}/results:
@@ -2701,6 +3607,36 @@ paths:
       summary: Record initial stock, return, waste or signed correction
       tags:
       - Cooking
+  /api/cooking/cost-settings:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.CookingCostSettings'
+      security:
+      - BearerAuth: []
+      summary: Get production rates
+      tags:
+      - Cooking
+    put:
+      parameters:
+      - description: Rates
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/models.CookingCostSettings'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.CookingCostSettings'
+      security:
+      - BearerAuth: []
+      summary: Replace production rates
+      tags:
+      - Cooking
   /api/cooking/operations/{operation_id}:
     get:
       parameters:
@@ -2785,45 +3721,31 @@ paths:
         "400":
           description: Bad Request
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "403":
           description: Forbidden
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "404":
           description: Not Found
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "409":
           description: Conflict
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/controllers.CookingErrorResponse'
       security:
       - BearerAuth: []
       summary: Preview order demand and selected finished stock
@@ -3011,6 +3933,18 @@ paths:
       summary: Get dashboard data
       tags:
       - Dashboard
+  /api/dashboard/production-profit:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.ProfitReport'
+      security:
+      - BearerAuth: []
+      summary: Get production profit by coverage
+      tags:
+      - Cooking
   /api/dashboard/profit:
     get:
       description: Fetch profit statistics for completed orders
@@ -3385,6 +4319,24 @@ paths:
       summary: Update an order
       tags:
       - Orders
+  /api/orders/{id}/profit:
+    get:
+      parameters:
+      - description: Order ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.ProductionProfit'
+      security:
+      - BearerAuth: []
+      summary: Get order production profit
+      tags:
+      - Cooking
   /api/orders/{id}/status:
     put:
       consumes:
@@ -3440,6 +4392,41 @@ paths:
       security:
       - BearerAuth: []
       summary: Update order status
+      tags:
+      - Orders
+  /api/orders/line-preview:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Product ID and optional configuration
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.linePreviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/controllers.lineQuote'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Preview a configured order line
       tags:
       - Orders
   /api/packages:
@@ -3546,6 +4533,99 @@ paths:
       summary: Update a package
       tags:
       - Packages
+  /api/packaging:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.PackagingCatalog'
+      security:
+      - BearerAuth: []
+      summary: List packaging settings
+      tags:
+      - Cooking
+  /api/packaging/defaults/{id}:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Product ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Material rows
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.PackagingDefaultsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/controllers.PackagingDefaultsRequest'
+      security:
+      - BearerAuth: []
+      summary: Save packaging defaults per sale unit
+      tags:
+      - Cooking
+  /api/packaging/materials:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Material
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.MaterialRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.PackagingMaterial'
+      security:
+      - BearerAuth: []
+      summary: Create a packaging material
+      tags:
+      - Cooking
+  /api/packaging/materials/{id}:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Material ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Material
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.MaterialRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.PackagingMaterial'
+      security:
+      - BearerAuth: []
+      summary: Update a packaging material
+      tags:
+      - Cooking
   /api/prices:
     get:
       description: Get all prices for the current workspace with optional filters
@@ -3867,6 +4947,91 @@ paths:
       summary: Change user password
       tags:
       - Profile
+  /api/profile/mcp-tokens:
+    get:
+      description: enabled is false when MCP is off on this server. Token values are
+        never returned.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/controllers.mcpTokenList'
+      security:
+      - BearerAuth: []
+      summary: List own MCP tokens
+      tags:
+      - Profile
+    post:
+      consumes:
+      - application/json
+      description: The token value is returned only in this response.
+      parameters:
+      - description: Token name, workspace and lifetime
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/controllers.createMCPTokenRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/controllers.createdMCPToken'
+        "400":
+          description: Bad request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: MCP is not available or no access to the workspace
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Too many tokens
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create an MCP token
+      tags:
+      - Profile
+  /api/profile/mcp-tokens/{id}:
+    delete:
+      parameters:
+      - description: Token ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Token not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Revoke an own MCP token
+      tags:
+      - Profile
   /api/receipt-imports/{id}:
     get:
       parameters:
@@ -4149,6 +5314,26 @@ paths:
       summary: Update planned recipe yield
       tags:
       - Recipes
+  /api/recipes/{id}/yield-summary:
+    get:
+      parameters:
+      - description: Recipe ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.RecipeYieldSummary'
+      security:
+      - BearerAuth: []
+      summary: Recipe yield by measurement source
+      tags:
+      - Cooking
   /api/recipes/{recipe_id}/ingredients:
     post:
       consumes:

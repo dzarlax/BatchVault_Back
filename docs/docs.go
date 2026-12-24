@@ -435,6 +435,48 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/cooking-progress": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Resume active cooking runs",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingProgressList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/cooking-runs": {
             "get": {
                 "security": [
@@ -567,64 +609,43 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     }
                 }
@@ -829,6 +850,45 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/cooking-runs/{id}/cost-preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Preview production expenses",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Run ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Production inputs",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.CostPreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.CookingCostPreview"
                         }
                     }
                 }
@@ -1095,64 +1155,43 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     }
                 }
@@ -1261,6 +1300,148 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/cooking-runs/{id}/progress": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Read cooking progress",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Run ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.CookingProgress"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Synchronize cooking progress",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Run ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Versioned snapshot",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.ProgressInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.CookingProgress"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     }
                 }
@@ -1562,6 +1743,57 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/cooking/cost-settings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Get production rates",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.CookingCostSettings"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Replace production rates",
+                "parameters": [
+                    {
+                        "description": "Rates",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.CookingCostSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.CookingCostSettings"
+                        }
+                    }
+                }
+            }
+        },
         "/api/cooking/operations/{operation_id}": {
             "get": {
                 "security": [
@@ -1697,64 +1929,43 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/controllers.CookingErrorResponse"
                         }
                     }
                 }
@@ -2040,6 +2251,27 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/dashboard/production-profit": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Get production profit by coverage",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.ProfitReport"
                         }
                     }
                 }
@@ -2397,6 +2629,62 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/orders/line-preview": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Orders"
+                ],
+                "summary": "Preview a configured order line",
+                "parameters": [
+                    {
+                        "description": "Product ID and optional configuration",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.linePreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.lineQuote"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/orders/{id}": {
             "get": {
                 "security": [
@@ -2622,6 +2910,36 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/orders/{id}/profit": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Get order production profit",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Order ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.ProductionProfit"
                         }
                     }
                 }
@@ -2874,6 +3192,158 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/packaging": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "List packaging settings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.PackagingCatalog"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/packaging/defaults/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Save packaging defaults per sale unit",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Product ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Material rows",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.PackagingDefaultsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.PackagingDefaultsRequest"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/packaging/materials": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Create a packaging material",
+                "parameters": [
+                    {
+                        "description": "Material",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.MaterialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.PackagingMaterial"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/packaging/materials/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Update a packaging material",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Material ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Material",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.MaterialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.PackagingMaterial"
                         }
                     }
                 }
@@ -3386,6 +3856,140 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/profile/mcp-tokens": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "enabled is false when MCP is off on this server. Token values are never returned.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Profile"
+                ],
+                "summary": "List own MCP tokens",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.mcpTokenList"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The token value is returned only in this response.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Profile"
+                ],
+                "summary": "Create an MCP token",
+                "parameters": [
+                    {
+                        "description": "Token name, workspace and lifetime",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/controllers.createMCPTokenRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/controllers.createdMCPToken"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "MCP is not available or no access to the workspace",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Too many tokens",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/profile/mcp-tokens/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Profile"
+                ],
+                "summary": "Revoke an own MCP token",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Token ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Token not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/receipt-imports/cancel": {
             "post": {
                 "security": [
@@ -3834,6 +4438,39 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/models.Recipe"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/recipes/{id}/yield-summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cooking"
+                ],
+                "summary": "Recipe yield by measurement source",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Recipe ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/services.RecipeYieldSummary"
                         }
                     }
                 }
@@ -4454,6 +5091,37 @@ const docTemplate = `{
                 }
             }
         },
+        "controllers.CookingErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "field": {
+                    "type": "string"
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.CookingBlocker"
+                    }
+                }
+            }
+        },
+        "controllers.CookingProgressList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.CookingProgress"
+                    }
+                }
+            }
+        },
         "controllers.DashboardData": {
             "type": "object",
             "properties": {
@@ -4498,6 +5166,27 @@ const docTemplate = `{
                 }
             }
         },
+        "controllers.MaterialRequest": {
+            "type": "object",
+            "required": [
+                "currency",
+                "name"
+            ],
+            "properties": {
+                "archived": {
+                    "type": "boolean"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "unit_cost": {
+                    "type": "string"
+                }
+            }
+        },
         "controllers.OrderTypeDistribution": {
             "type": "object",
             "properties": {
@@ -4506,6 +5195,20 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "controllers.PackagingDefaultsRequest": {
+            "type": "object",
+            "required": [
+                "rows"
+            ],
+            "properties": {
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PackagingDefault"
+                    }
                 }
             }
         },
@@ -4655,10 +5358,22 @@ const docTemplate = `{
         "controllers.WorkspaceCapabilities": {
             "type": "object",
             "properties": {
+                "cooking_progress_starts": {
+                    "type": "boolean"
+                },
+                "cooking_progress_v1": {
+                    "type": "boolean"
+                },
                 "cooking_v1": {
                     "type": "boolean"
                 },
+                "cooking_yield_v1": {
+                    "type": "boolean"
+                },
                 "product_types_v1": {
+                    "type": "boolean"
+                },
+                "production_profit_v1": {
                     "type": "boolean"
                 }
             }
@@ -4705,6 +5420,9 @@ const docTemplate = `{
                 "date": {
                     "type": "string"
                 },
+                "expected_updated_at": {
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "minItems": 1,
@@ -4717,12 +5435,130 @@ const docTemplate = `{
                 }
             }
         },
+        "controllers.createMCPTokenRequest": {
+            "type": "object",
+            "properties": {
+                "expires_in_days": {
+                    "description": "Zero means that the token does not expire.",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "workspace_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controllers.createdMCPToken": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_used_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "workspace_id": {
+                    "type": "integer"
+                },
+                "workspace_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "controllers.linePreviewRequest": {
+            "type": "object",
+            "required": [
+                "product_id"
+            ],
+            "properties": {
+                "configuration": {
+                    "$ref": "#/definitions/models.OrderConfiguration"
+                },
+                "product_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "controllers.lineQuote": {
+            "type": "object",
+            "properties": {
+                "configuration": {
+                    "$ref": "#/definitions/models.OrderConfiguration"
+                },
+                "cost_price": {
+                    "type": "number"
+                },
+                "quote_token": {
+                    "type": "string"
+                },
+                "reference_price": {
+                    "type": "number"
+                }
+            }
+        },
+        "controllers.mcpTokenList": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "tokens": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/controllers.mcpTokenView"
+                    }
+                }
+            }
+        },
+        "controllers.mcpTokenView": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_used_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "workspace_id": {
+                    "type": "integer"
+                },
+                "workspace_name": {
+                    "type": "string"
+                }
+            }
+        },
         "controllers.orderItemInput": {
             "type": "object",
             "required": [
                 "price"
             ],
             "properties": {
+                "configuration": {
+                    "$ref": "#/definitions/models.OrderConfiguration"
+                },
                 "cost_price": {
                     "type": "number"
                 },
@@ -4737,6 +5573,12 @@ const docTemplate = `{
                 },
                 "quantity": {
                     "type": "integer"
+                },
+                "quote_token": {
+                    "type": "string"
+                },
+                "reset_configuration": {
+                    "type": "boolean"
                 }
             }
         },
@@ -4839,6 +5681,12 @@ const docTemplate = `{
             "properties": {
                 "planned_yield_g": {
                     "type": "number"
+                },
+                "yield_signature": {
+                    "type": "string"
+                },
+                "yield_source": {
+                    "type": "string"
                 }
             }
         },
@@ -5079,6 +5927,126 @@ const docTemplate = `{
                 }
             }
         },
+        "models.CookingCostInput": {
+            "type": "object",
+            "properties": {
+                "confirmed": {
+                    "type": "boolean"
+                },
+                "energy": {
+                    "type": "string"
+                },
+                "hourly_rate": {
+                    "type": "string"
+                },
+                "kwh": {
+                    "type": "string"
+                },
+                "overrides": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.IngredientOverride"
+                    }
+                },
+                "packing_minutes": {
+                    "type": "string"
+                },
+                "product_minutes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "production_minutes": {
+                    "type": "string"
+                },
+                "quote": {
+                    "type": "string"
+                },
+                "tariff": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.CookingCostPreview": {
+            "type": "object",
+            "properties": {
+                "coverage": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.EnergyDevice"
+                    }
+                },
+                "energy": {
+                    "type": "string"
+                },
+                "flavors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FlavorExpense"
+                    }
+                },
+                "ingredients": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.CostIngredient"
+                    }
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "packing_labor": {
+                    "type": "string"
+                },
+                "production_labor": {
+                    "type": "string"
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ProductExpense"
+                    }
+                },
+                "quote": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.CookingCostSettings": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "devices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.EnergyDevice"
+                    }
+                },
+                "energy": {
+                    "type": "string"
+                },
+                "hourly_rate": {
+                    "type": "string"
+                },
+                "kwh": {
+                    "type": "string"
+                },
+                "tariff": {
+                    "type": "string"
+                }
+            }
+        },
         "models.CookingCreateInput": {
             "type": "object",
             "properties": {
@@ -5102,6 +6070,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/models.CookingExtraInput"
                     }
+                },
+                "include_ready": {
+                    "type": "boolean"
                 },
                 "operation_id": {
                     "type": "string"
@@ -5244,6 +6215,9 @@ const docTemplate = `{
         "models.CookingOrderLine": {
             "type": "object",
             "properties": {
+                "configuration": {
+                    "$ref": "#/definitions/models.OrderConfiguration"
+                },
                 "order_id": {
                     "type": "integer"
                 },
@@ -5267,6 +6241,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/models.CookingComponent"
                     }
                 },
+                "cost": {
+                    "$ref": "#/definitions/models.CookingCostInput"
+                },
                 "lines": {
                     "type": "array",
                     "items": {
@@ -5275,6 +6252,9 @@ const docTemplate = `{
                 },
                 "operation_id": {
                     "type": "string"
+                },
+                "packaging": {
+                    "$ref": "#/definitions/models.PackagingInput"
                 },
                 "sources": {
                     "type": "array",
@@ -5316,6 +6296,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/models.CookingPackingLineInput"
                     }
                 },
+                "packaging": {
+                    "$ref": "#/definitions/models.PackagingSummary"
+                },
                 "remaining": {
                     "type": "array",
                     "items": {
@@ -5353,6 +6336,18 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/models.CookingProductSnapshot"
                     }
+                },
+                "shopping_list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ShoppingItem"
+                    }
+                },
+                "usable_yield_by_ingredient": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number"
+                    }
                 }
             }
         },
@@ -5376,6 +6371,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/models.CookingExtraInput"
                     }
+                },
+                "include_ready": {
+                    "type": "boolean"
                 },
                 "order_ids": {
                     "type": "array",
@@ -5412,6 +6410,12 @@ const docTemplate = `{
                 "stock": {
                     "$ref": "#/definitions/models.CookingStock"
                 },
+                "stock_options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.CookingStockOption"
+                    }
+                },
                 "stock_version": {
                     "type": "integer"
                 }
@@ -5422,6 +6426,24 @@ const docTemplate = `{
             "properties": {
                 "allocated_meat_g": {
                     "type": "string"
+                },
+                "by_flavor": {
+                    "type": "boolean"
+                },
+                "clean_g_by_ingredient": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "cost_preview": {
+                    "$ref": "#/definitions/models.CookingCostPreview"
+                },
+                "estimated_purchase_g_by_ingredient": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "flavors": {
                     "type": "array",
@@ -5437,6 +6459,12 @@ const docTemplate = `{
                 },
                 "prepared_meat_g": {
                     "type": "string"
+                },
+                "purchased_g_by_ingredient": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "unallocated_meat_g": {
                     "type": "string"
@@ -5460,6 +6488,12 @@ const docTemplate = `{
         "models.CookingPreparationInput": {
             "type": "object",
             "properties": {
+                "by_flavor": {
+                    "type": "boolean"
+                },
+                "cost": {
+                    "$ref": "#/definitions/models.CookingCostInput"
+                },
                 "flavors": {
                     "type": "array",
                     "items": {
@@ -5472,6 +6506,9 @@ const docTemplate = `{
                 "prepared_meat_g": {
                     "type": "string"
                 },
+                "purchased_g_by_ingredient": {
+                    "$ref": "#/definitions/models.PurchaseWeights"
+                },
                 "recipe_id": {
                     "type": "integer"
                 },
@@ -5480,6 +6517,9 @@ const docTemplate = `{
                 },
                 "source_signature": {
                     "type": "string"
+                },
+                "track_progress": {
+                    "type": "boolean"
                 },
                 "version": {
                     "type": "integer"
@@ -5515,11 +6555,17 @@ const docTemplate = `{
         "models.CookingProductSnapshot": {
             "type": "object",
             "properties": {
+                "catalog_product_id": {
+                    "type": "integer"
+                },
                 "components": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.CookingComponent"
                     }
+                },
+                "configuration": {
+                    "$ref": "#/definitions/models.OrderConfiguration"
                 },
                 "configuration_version": {
                     "type": "integer"
@@ -5531,6 +6577,29 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "net_weight_g": {
+                    "type": "string"
+                },
+                "physical_key": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.CookingProgress": {
+            "type": "object",
+            "properties": {
+                "closed": {
+                    "type": "boolean"
+                },
+                "journal": {
+                    "$ref": "#/definitions/models.ProgressJournal"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "run_id": {
+                    "type": "integer"
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }
@@ -5567,11 +6636,35 @@ const docTemplate = `{
                         "$ref": "#/definitions/models.CookingComponent"
                     }
                 },
+                "confirmed_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "cost": {
+                    "$ref": "#/definitions/models.CookingCostInput"
+                },
                 "operation_id": {
                     "type": "string"
                 },
+                "output_sources": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "packing": {
                     "$ref": "#/definitions/models.CookingPackingInput"
+                },
+                "progress_revision": {
+                    "type": "integer"
+                },
+                "remainder_g": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "stock_version": {
                     "type": "integer"
@@ -5602,6 +6695,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/models.CookingEvent"
                     }
                 },
+                "held_bulk_g": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -5617,14 +6716,35 @@ const docTemplate = `{
                         "$ref": "#/definitions/models.CookingIssue"
                     }
                 },
+                "output_sources": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "packaging": {
+                    "$ref": "#/definitions/models.PackagingHistory"
+                },
                 "plan": {
                     "$ref": "#/definitions/models.CookingPlan"
                 },
                 "plan_input": {
                     "$ref": "#/definitions/models.CookingPlanInput"
                 },
+                "prepacked_units": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
                 "preparation": {
                     "$ref": "#/definitions/models.CookingPreparation"
+                },
+                "remainder_g": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "source_signature": {
                     "type": "string"
@@ -5798,6 +6918,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "physical_key": {
+                    "type": "string"
+                },
                 "product_id": {
                     "type": "integer"
                 },
@@ -5814,6 +6937,23 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "unit": {
+                    "type": "string"
+                },
+                "variant_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.CookingStockOption": {
+            "type": "object",
+            "properties": {
+                "lot_id": {
+                    "type": "integer"
+                },
+                "max_quantity": {
+                    "type": "string"
+                },
+                "reason": {
                     "type": "string"
                 }
             }
@@ -5920,6 +7060,41 @@ const docTemplate = `{
                 }
             }
         },
+        "models.CostIngredient": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "ingredient_id": {
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "integer"
+                },
+                "quantity": {
+                    "type": "string"
+                },
+                "rate": {
+                    "type": "string"
+                },
+                "recipe_id": {
+                    "type": "integer"
+                },
+                "unit": {
+                    "type": "string"
+                }
+            }
+        },
         "models.CostIssue": {
             "type": "object",
             "properties": {
@@ -5936,6 +7111,53 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "recipe_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.CostPreviewRequest": {
+            "type": "object",
+            "properties": {
+                "actual_usable_g": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.CookingComponent"
+                    }
+                },
+                "cost": {
+                    "$ref": "#/definitions/models.CookingCostInput"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.CookingPackingLineInput"
+                    }
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "output_sources": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "packaging": {
+                    "$ref": "#/definitions/models.PackagingInput"
+                },
+                "packing": {
+                    "$ref": "#/definitions/models.CookingPackingInput"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.CookingStockUse"
+                    }
+                },
+                "stock_version": {
+                    "type": "integer"
+                },
+                "version": {
                     "type": "integer"
                 }
             }
@@ -6009,10 +7231,47 @@ const docTemplate = `{
                 "provenance": {
                     "$ref": "#/definitions/models.CostProvenance"
                 },
+                "reference_currency": {
+                    "type": "string"
+                },
+                "reference_price": {
+                    "type": "number"
+                },
                 "source": {
                     "type": "string"
                 },
                 "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.EnergyDevice": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "hours": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "watts": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.FlavorExpense": {
+            "type": "object",
+            "properties": {
+                "cost": {
+                    "type": "string"
+                },
+                "per_100g": {
+                    "type": "string"
+                },
+                "recipe_id": {
                     "type": "integer"
                 }
             }
@@ -6067,6 +7326,20 @@ const docTemplate = `{
                 }
             }
         },
+        "models.IngredientOverride": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "string"
+                }
+            }
+        },
         "models.Order": {
             "type": "object",
             "properties": {
@@ -6118,9 +7391,29 @@ const docTemplate = `{
                 }
             }
         },
+        "models.OrderConfiguration": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "type": "string"
+                },
+                "portions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.OrderPortion"
+                    }
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
         "models.OrderItem": {
             "type": "object",
             "properties": {
+                "configuration": {
+                    "$ref": "#/definitions/models.OrderConfiguration"
+                },
                 "cost_price": {
                     "type": "number"
                 },
@@ -6151,7 +7444,27 @@ const docTemplate = `{
                 "quantity": {
                     "type": "integer"
                 },
+                "reference_price": {
+                    "type": "number"
+                },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.OrderPortion": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "grams": {
+                    "type": "string"
+                },
+                "recipe_id": {
+                    "type": "integer"
+                },
+                "recipe_name": {
                     "type": "string"
                 }
             }
@@ -6217,6 +7530,199 @@ const docTemplate = `{
                 },
                 "unit_cost": {
                     "type": "number"
+                }
+            }
+        },
+        "models.PackagingCatalog": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "defaults": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PackagingDefault"
+                    }
+                },
+                "materials": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PackagingMaterial"
+                    }
+                }
+            }
+        },
+        "models.PackagingDefault": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "half": {
+                    "type": "boolean"
+                },
+                "material_id": {
+                    "type": "integer"
+                },
+                "product_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.PackagingDetail": {
+            "type": "object",
+            "properties": {
+                "cost": {
+                    "type": "string"
+                },
+                "equivalents": {
+                    "type": "string"
+                },
+                "filled": {
+                    "type": "integer"
+                },
+                "half": {
+                    "type": "boolean"
+                },
+                "material_id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "integer"
+                },
+                "spoiled": {
+                    "type": "integer"
+                },
+                "unit_cost": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.PackagingHistory": {
+            "type": "object",
+            "properties": {
+                "complete": {
+                    "type": "boolean"
+                },
+                "filled": {
+                    "type": "integer"
+                },
+                "sessions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PackagingSummary"
+                    }
+                },
+                "spoiled": {
+                    "type": "integer"
+                },
+                "totals": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "models.PackagingInput": {
+            "type": "object",
+            "properties": {
+                "quote": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PackagingRow"
+                    }
+                },
+                "unrecorded": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "models.PackagingMaterial": {
+            "type": "object",
+            "properties": {
+                "archived": {
+                    "type": "boolean"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "unit_cost": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.PackagingRow": {
+            "type": "object",
+            "properties": {
+                "filled": {
+                    "type": "integer"
+                },
+                "half": {
+                    "type": "boolean"
+                },
+                "material_id": {
+                    "type": "integer"
+                },
+                "product_id": {
+                    "type": "integer"
+                },
+                "spoiled": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.PackagingSummary": {
+            "type": "object",
+            "properties": {
+                "complete": {
+                    "type": "boolean"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "filled": {
+                    "type": "integer"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "quote": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PackagingDetail"
+                    }
+                },
+                "spoiled": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "string"
+                },
+                "unrecorded": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
                 }
             }
         },
@@ -6486,6 +7992,20 @@ const docTemplate = `{
                 }
             }
         },
+        "models.ProductExpense": {
+            "type": "object",
+            "properties": {
+                "packaging": {
+                    "type": "string"
+                },
+                "packing_labor": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "models.ProductOption": {
             "type": "object",
             "properties": {
@@ -6516,6 +8036,229 @@ const docTemplate = `{
                 "user_id": {
                     "type": "integer"
                 }
+            }
+        },
+        "models.ProductionProfit": {
+            "type": "object",
+            "properties": {
+                "before_labor": {
+                    "type": "string"
+                },
+                "cost": {
+                    "type": "string"
+                },
+                "coverage": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "discount": {
+                    "type": "string"
+                },
+                "earned": {
+                    "type": "boolean"
+                },
+                "energy": {
+                    "type": "string"
+                },
+                "estimate": {
+                    "type": "string"
+                },
+                "estimated_profit": {
+                    "type": "string"
+                },
+                "ingredients": {
+                    "type": "string"
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "known_cost": {
+                    "type": "string"
+                },
+                "margin_percent": {
+                    "type": "string"
+                },
+                "order_id": {
+                    "type": "integer"
+                },
+                "packaging": {
+                    "type": "string"
+                },
+                "packing_labor": {
+                    "type": "string"
+                },
+                "production_labor": {
+                    "type": "string"
+                },
+                "profit": {
+                    "type": "string"
+                },
+                "revenue": {
+                    "type": "string"
+                },
+                "uncovered_units": {
+                    "type": "integer"
+                },
+                "variance": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.ProfitBucket": {
+            "type": "object",
+            "properties": {
+                "before_labor": {
+                    "type": "string"
+                },
+                "cost": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "order_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "profit": {
+                    "type": "string"
+                },
+                "revenue": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.ProfitReport": {
+            "type": "object",
+            "properties": {
+                "combined": {
+                    "$ref": "#/definitions/models.ProfitBucket"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "incomplete": {
+                    "$ref": "#/definitions/models.ProfitBucket"
+                },
+                "losses": {
+                    "type": "string"
+                },
+                "measured": {
+                    "$ref": "#/definitions/models.ProfitBucket"
+                },
+                "rate_based": {
+                    "$ref": "#/definitions/models.ProfitBucket"
+                },
+                "unknown_losses": {
+                    "type": "integer"
+                },
+                "unmatched_issues": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.ProgressInput": {
+            "type": "object",
+            "required": [
+                "expected_revision",
+                "journal",
+                "operation_id"
+            ],
+            "properties": {
+                "expected_revision": {
+                    "type": "integer"
+                },
+                "journal": {
+                    "$ref": "#/definitions/models.ProgressJournal"
+                },
+                "operation_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.ProgressJournal": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "firstPack": {
+                    "type": "string"
+                },
+                "loads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ProgressLoad"
+                    }
+                },
+                "marinade": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/models.ProgressTimer"
+                    }
+                },
+                "released": {
+                    "type": "boolean"
+                },
+                "signature": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.ProgressLoad": {
+            "type": "object",
+            "properties": {
+                "dryer": {
+                    "type": "string"
+                },
+                "ended": {
+                    "type": "string"
+                },
+                "grams": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "output": {
+                    "type": "string"
+                },
+                "recipe": {
+                    "type": "integer"
+                },
+                "timer": {
+                    "$ref": "#/definitions/models.ProgressTimer"
+                }
+            }
+        },
+        "models.ProgressTimer": {
+            "type": "object",
+            "properties": {
+                "minutes": {
+                    "type": "integer"
+                },
+                "start": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.PurchaseWeights": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
             }
         },
         "models.Recipe": {
@@ -6648,6 +8391,26 @@ const docTemplate = `{
                 },
                 "unit": {
                     "type": "string"
+                }
+            }
+        },
+        "models.ShoppingItem": {
+            "type": "object",
+            "properties": {
+                "ingredient_id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "purchase_g": {
+                    "type": "string"
+                },
+                "quantity_g": {
+                    "type": "string"
+                },
+                "usable_yield_percent": {
+                    "type": "number"
                 }
             }
         },
@@ -6796,6 +8559,9 @@ const docTemplate = `{
                 "updated_at": {
                     "type": "string"
                 },
+                "usable_yield_percent": {
+                    "type": "number"
+                },
                 "workspace": {
                     "$ref": "#/definitions/models.Workspace"
                 },
@@ -6826,6 +8592,10 @@ const docTemplate = `{
                 },
                 "category": {
                     "type": "string"
+                },
+                "usable_yield_percent": {
+                    "type": "number",
+                    "maximum": 100
                 }
             }
         },
@@ -7004,6 +8774,81 @@ const docTemplate = `{
                 },
                 "total_minor": {
                     "type": "integer"
+                }
+            }
+        },
+        "services.CookingBlocker": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "field": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "order_id": {
+                    "type": "integer"
+                },
+                "order_item_id": {
+                    "type": "integer"
+                },
+                "package_id": {
+                    "type": "integer"
+                },
+                "product_id": {
+                    "type": "integer"
+                },
+                "recipe_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "services.RecipeYieldSummary": {
+            "type": "object",
+            "properties": {
+                "base_g": {
+                    "type": "string"
+                },
+                "planned_g": {
+                    "type": "string"
+                },
+                "purchase_g": {
+                    "type": "string"
+                },
+                "signature": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.YieldSample"
+                    }
+                }
+            }
+        },
+        "services.YieldSample": {
+            "type": "object",
+            "properties": {
+                "clean_g": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "finished_g": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "suggested_g": {
+                    "type": "string"
                 }
             }
         }
